@@ -61,3 +61,11 @@ test('drawn icons stay out of group titles', () => {
   assert.equal(groupTitle({ name: 'Work', icon: 'icon:briefcase' }, 'X'), 'Work · X');
   assert.equal(groupTitle({ name: 'Work', icon: '💼' }, 'X'), '💼 Work · X');
 });
+
+test('workspace style survives being stored as a link', async () => {
+  const { styleUrl, readStyle, isStyle } = await import('../src/text.js');
+  for (const x of [{ color: 'red', icon: '👩‍💻' }, { color: 'cyan', icon: 'icon:home' }, { color: 'grey', icon: '' }]) assert.deepEqual(readStyle(styleUrl(x), 'A'), x);
+  assert.equal(isStyle('https://example.com/'), false);
+  assert.deepEqual(readStyle(undefined, 'Work'), readStyle('about:blank#x', 'Work'));
+  assert.equal(readStyle(undefined, 'Unsorted').color, 'grey');
+});

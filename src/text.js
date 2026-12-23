@@ -67,3 +67,15 @@ export function pickOther(topLevel, holding = []) {
   const from = holders.length ? holders : others;
   return from.find((n) => n.syncing) || from[0];
 }
+
+/** A workspace's colour and icon live in a link inside its folder, so browser sync carries them along. */
+const STYLE = 'about:blank#tab-projects&';
+export const STYLE_TITLE = 'Workspace colour and icon (Tab Projects)';
+export const isStyle = (url) => (url || '').startsWith(STYLE);
+export const styleUrl = ({ color, icon }) => STYLE + new URLSearchParams({ color, icon: icon || '' });
+export function readStyle(url, name) {
+  const q = new URLSearchParams(isStyle(url) ? url.slice(STYLE.length) : '');
+  // Without a saved style every computer must arrive at the same colour, so it follows from the name.
+  const auto = name === UNSORTED ? 'grey' : COLORS[[...name].reduce((n, c) => (n * 31 + c.codePointAt(0)) % 8, 0)];
+  return { color: COLORS.includes(q.get('color')) ? q.get('color') : auto, icon: q.get('icon') || '' };
+}

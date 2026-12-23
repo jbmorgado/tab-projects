@@ -10,7 +10,7 @@ esac
 W=$(realpath $(mktemp -d)); export PORT=9378 AX=$W/ax
 swiftc -O tests/browser/ax.swift -o $AX 2>/dev/null
 curl -s -m 2 http://127.0.0.1:8799/ >/dev/null || { node tests/browser/server.mjs & S=$!; }
-[[ $# -gt 0 ]] || set -- features regression crash pickup
+[[ $# -gt 0 ]] || set -- remote features regression crash pickup
 for t in "$@"; do
   rm -rf $W/$t # each suite starts from an empty profile
   node tests/browser/launch.mjs "$BIN" $W/$t $PWD/dist $PWD/tests/browser/helper > $W/log 2>&1 &

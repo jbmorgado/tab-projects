@@ -1,11 +1,11 @@
 {
   "name": "tab-projects",
   "private": true,
-  "version": "0.3.0",
+  "version": "0.4.0",
   "type": "module",
   "scripts": {
     "build": "vite build",
-    "test:unit": "node --test tests/unit.test.mjs",
+    "test:unit": "node --test tests/*.test.mjs",
     "test:browser": "tests/browser/run.sh"
   },
   "dependencies": {

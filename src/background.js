@@ -1,5 +1,7 @@
-// A named tab group mirrors the bookmark folder Other Bookmarks/Projects/<Workspace>/<Project>.
-import { COLORS, UNSORTED, fold, groupTitle, keywords, parseTitle, pickOther, wordsKey } from './text.js';
+// A named tab group mirrors the bookmark folder Other Bookmarks/Projects/<Workspace>/<Project>. The browser's own sync
+// carries the bookmarks to other computers, and their changes come back to the open groups from there (see merge.js).
+import { COLORS, STYLE_TITLE, UNSORTED, fold, groupTitle, isStyle, keywords, parseTitle, pickOther, readStyle, styleUrl, wordsKey } from './text.js';
+import { plan } from './merge.js';
 import { allowed, checkDeleted, note } from './savedGroups.js';
 
 const ROOT = 'Projects';
@@ -26,18 +28,31 @@ const read = async (area, key) => (await storage[area].get(key))[key] || {};
 const links = () => read('session', 'links'); // groupId -> folderId
 const saveable = (url) => /^(https?|file|ftp):/.test(url || '');
 const subfolders = async (id) => (await bookmarks.getChildren(id)).filter((b) => !b.url);
-const pagesOf = async (id) => (await bookmarks.getChildren(id)).filter((b) => b.url);
+const pagesOf = async (id) => (await bookmarks.getChildren(id)).filter((b) => b.url && !isStyle(b.url));
 const ensureFolder = async (parentId, title) =>
   (await subfolders(parentId)).find((b) => fold(b.title) === fold(title)) || change(bookmarks.create({ parentId, title }));
 
 // Every call into the browser can take a second on a busy machine, so the workspace list is remembered between saves.
 let cache = {};
 const forget = () => { cache = {}; };
-const folderEvent = (node) => { if (!node?.url) forget(); };
-bookmarks.onCreated.addListener((_, node) => folderEvent(node));
-bookmarks.onChanged.addListener((_, change) => folderEvent(change));
-bookmarks.onRemoved.addListener((_, info) => folderEvent(info.node));
-bookmarks.onMoved.addListener(forget);
+const plain = (url) => saveable(url) && !isStyle(url);
+const dirty = new Set(); // folders whose links changed
+let catchUpTimer;
+/** A bookmark changed: by this extension, by the user, or by sync. The browser doesn't say which, so always compare. */
+function noticed(node, ...folders) {
+  if (!plain(node?.url)) { forget(); dirty.add('all'); }
+  folders.forEach((f) => dirty.add(f));
+  clearTimeout(catchUpTimer);
+  catchUpTimer = setTimeout(async () => {
+    const which = new Set(dirty);
+    dirty.clear();
+    for (const [g, f] of Object.entries(await links())) if (which.has('all') || which.has(f)) soon(+g);
+  }, 700); // sync delivers changes in bursts
+}
+bookmarks.onCreated.addListener((_, node) => noticed(node, node.parentId));
+bookmarks.onChanged.addListener((id, node) => bookmarks.get(id).then(([b]) => noticed(node, b.parentId), () => {}));
+bookmarks.onRemoved.addListener((_, info) => noticed(info.node, info.parentId));
+bookmarks.onMoved.addListener((id, m) => bookmarks.get(id).then(([b]) => noticed(b, m.parentId, m.oldParentId), () => {}));
 /** Run a folder change, then drop what was remembered: the event may arrive later than the result. */
 const change = async (promise) => { const r = await promise; forget(); return r; };
 
@@ -70,25 +85,40 @@ async function locate(id) {
 
 const listSpaces = () => remembered('spaces', readSpaces);
 async function readSpaces() {
-  const meta = await read('local', 'spaces');
   const folders = (await subfolders((await root()).id)).filter((f) => f.title !== TRASH && f.title !== ARCHIVE);
-  let changed = false;
-  for (const f of folders) {
-    if (meta[f.id]?.name === f.title) continue;
-    changed = true;
-    if (meta[f.id]) { meta[f.id].name = f.title; continue; }
-    // Chrome may give folders new ids when bookmarks move into an account: find the old settings by name.
-    const old = Object.keys(meta).find((id) => meta[id].name === f.title && !folders.some((x) => x.id === id));
-    if (old) { meta[f.id] = meta[old]; delete meta[old]; continue; }
-    const used = new Set(folders.map((x) => meta[x.id]?.color));
-    meta[f.id] = { color: f.title === UNSORTED ? 'grey' : COLORS.find((c) => !used.has(c)) || 'blue', icon: '', name: f.title };
+  return Promise.all(folders.map(async (f) => {
+    const style = (await bookmarks.getChildren(f.id)).find((b) => isStyle(b.url));
+    return { id: f.id, name: f.title, fixed: f.title === UNSORTED, ...readStyle(style?.url, f.title) };
+  }));
+}
+async function saveStyle(id, style) {
+  const [first, ...extra] = (await bookmarks.getChildren(id)).filter((b) => isStyle(b.url));
+  const url = styleUrl(style);
+  if (!first) await bookmarks.create({ parentId: id, title: STYLE_TITLE, url });
+  else if (first.url !== url) await bookmarks.update(first.id, { url });
+  for (const b of extra) await bookmarks.remove(b.id);
+  forget();
+}
+/** Up to 0.3 colours and icons were kept in this browser only. */
+async function moveOldStyles() {
+  const old = await read('local', 'spaces');
+  for (const s of await listSpaces()) {
+    const m = old[s.id] || Object.values(old).find((x) => x.name === s.name);
+    const has = (await bookmarks.getChildren(s.id)).some((b) => isStyle(b.url));
+    if (m && !has) await saveStyle(s.id, m);
   }
-  if (changed) await storage.local.set({ spaces: meta });
-  return folders.map((f) => ({ id: f.id, name: f.title, fixed: f.title === UNSORTED, color: meta[f.id].color, icon: meta[f.id].icon }));
+  await storage.local.remove('spaces');
 }
 
 async function ensureSpace(name) {
+  const spaces = await listSpaces();
+  const found = spaces.find((s) => fold(s.name) === fold(name));
+  if (found) return found;
   const f = await ensureFolder((await root()).id, name);
+  if (name !== UNSORTED) {
+    const used = new Set(spaces.map((s) => s.color));
+    await saveStyle(f.id, { color: COLORS.find((c) => !used.has(c)) || 'blue', icon: '' });
+  }
   return (await listSpaces()).find((s) => s.id === f.id);
 }
 
@@ -107,9 +137,7 @@ async function saveSpace({ id, name, color, icon }) {
     const archived = (await subfolders((await archiveRoot()).id)).find((f) => f.title === current.name);
     if (archived) await bookmarks.update(archived.id, { title: name });
   }
-  const meta = await read('local', 'spaces');
-  meta[id] = { color: COLORS.includes(color) ? color : 'blue', icon: (icon || '').trim(), name: current?.fixed ? current.name : name };
-  await change(storage.local.set({ spaces: meta }));
+  await saveStyle(id, { color: COLORS.includes(color) ? color : 'blue', icon: (icon || '').trim() });
   await refreshGroups();
 }
 
@@ -123,9 +151,6 @@ async function removeSpace(id) {
     for (const p of projects) await moveProject(p, target.id);
   }
   await change(bookmarks.removeTree(id));
-  const meta = await read('local', 'spaces');
-  delete meta[id];
-  await change(storage.local.set({ spaces: meta }));
   await refreshGroups();
 }
 
@@ -159,87 +184,227 @@ async function refreshGroups() {
 
 // ---- Saving ----
 
-/** Find or create the folder of a named group, following renames. Returns {id, name, space}. */
-async function linkGroup(g) {
+// What an open group and its folder last agreed on, kept across restarts: {title, items: [{b, u, shown, at}]}.
+const RECORD = 'b:'; // + folderId
+const sameTabs = (rec, list, all) => {
+  const known = new Set((rec?.items || []).flatMap((x) => [x.u, x.shown]));
+  return list.length > 0 && list[all ? 'every' : 'some']((t) => known.has(t.url));
+};
+
+/**
+ * Find or create the folder of a named group. A name changed here goes to the folder; one changed on another computer
+ * comes back to the group. Returns {id, name, space, rec, pages}, or null when there is nothing to save.
+ */
+async function linkGroup(g, list) {
   const [spaces, l] = await Promise.all([listSpaces(), links()]);
-  const { space: spaceName, name: wanted } = parseTitle(g.title, spaces);
-  if (!wanted) return null; // "Work/" is still being typed
-  const space = spaces.find((s) => s.name === spaceName) || (await ensureSpace(spaceName));
+  const parsed = parseTitle(g.title, spaces);
+  if (!parsed.name) return null; // "Work/" is still being typed
+  const taken = Object.entries(l).filter(([k]) => +k !== g.id).map(([, f]) => f);
   let id = l[g.id];
-  let name = wanted;
-  const current = id && (await bookmarks.get(id).catch(() => []))[0];
-  if (current) {
-    if (current.title !== name || current.parentId !== space.id) {
-      name = await freeName(space.id, wanted, id);
-      await bookmarks.update(id, { title: name });
-      if (current.parentId !== space.id) await bookmarks.move(id, { parentId: space.id });
+  let rec = null;
+  if (id) rec = await read('local', RECORD + id);
+  else {
+    // After a restart: by the title it had, because another computer may have renamed the project since.
+    const records = Object.entries(await storage.local.get(null)).filter(([k, r]) => k.startsWith(RECORD) && r.title === g.title);
+    const hit = records.find(([k, r]) => !taken.includes(k.slice(RECORD.length)) && sameTabs(r, list));
+    if (hit) { id = hit[0].slice(RECORD.length); rec = hit[1]; }
+  }
+  if (!rec?.items) rec = null;
+  let node = id && (await bookmarks.get(id).catch(() => []))[0];
+  if (node?.url) node = null; // the id was handed to something else
+  const spaceOf = (parentId) => spaces.find((s) => s.id === parentId);
+
+  if (node && !spaceOf(node.parentId)) {
+    const [parent] = await bookmarks.get(node.parentId).catch(() => []);
+    if (parent?.parentId === (await archiveRoot()).id) { // archived on another computer
+      await reconcile({ id, rec, list, pages: await pagesOf(id), group: null });
+      await closeGroup(g.id);
+      return null;
     }
-  } else {
-    const taken = Object.entries(l).filter(([k]) => +k !== g.id).map(([, f]) => f);
-    const match = (await subfolders(space.id)).find((b) => b.title === name && !taken.includes(b.id));
-    if (!match) name = await freeName(space.id, wanted);
-    id = (match || (await bookmarks.create({ parentId: space.id, title: name }))).id;
-    l[g.id] = id;
+  }
+  if (!node) {
+    const space = spaces.find((s) => s.name === parsed.space);
+    const twin = space && (await subfolders(space.id)).find((b) => b.title === parsed.name && !taken.includes(b.id));
+    if (!twin && rec && sameTabs(rec, list, true)) { // deleted on another computer
+      await keepForUndo({ name: parsed.name, space: parsed.space, archived: false, pages: list.map(({ title, url }) => ({ title, url })) });
+      await storage.local.remove([RECORD + id, BACKUP + id]);
+      await closeGroup(g.id);
+      return null;
+    }
+    const target = space || (await ensureSpace(parsed.space));
+    node = twin || (await bookmarks.create({ parentId: target.id, title: await freeName(target.id, parsed.name) }));
+    rec = twin && !id ? await read('local', RECORD + twin.id) : null;
+    if (!sameTabs(rec, list)) rec = null; // a new group that happens to have a stored project's name: keep both sets
+  } else if (rec ? rec.title !== g.title : !spaceOf(node.parentId)) { // renamed or moved here
+    const target = spaces.find((s) => s.name === parsed.space) || (await ensureSpace(parsed.space));
+    if (node.title !== parsed.name || node.parentId !== target.id) {
+      const title = await freeName(target.id, parsed.name, node.id);
+      if (node.title !== title) await bookmarks.update(node.id, { title });
+      if (node.parentId !== target.id) await bookmarks.move(node.id, { parentId: target.id });
+      node = { ...node, title, parentId: target.id };
+    }
+  }
+  if (l[g.id] !== node.id) {
+    l[g.id] = node.id;
     await storage.session.set({ links: l });
   }
-  await restyle(g, space, name);
-  return { id, name, space: space.name };
+  const space = (await listSpaces()).find((s) => s.id === node.parentId);
+  await restyle(g, space, node.title);
+  return { id: node.id, name: node.title, space: space.name, title: groupTitle(space, node.title), rec, pages: await pagesOf(node.id) };
 }
 
-/** Make the folder hold exactly these tabs, reusing bookmarks; removed links go to _Removed. */
-async function writeFolder(id, list) {
-  const pool = await pagesOf(id);
-  const order = pool.map((b) => b.id);
-  let changed = false;
-  const match = list.map((t) => {
-    const i = pool.findIndex((b) => b.url === t.url);
-    return i < 0 ? null : pool.splice(i, 1)[0];
+async function toTrash(ids, copies) {
+  const trash = await ensureFolder((await root()).id, TRASH);
+  for (const id of ids) await bookmarks.move(id, { parentId: trash.id, index: 0 });
+  for (const { url, title } of copies) await bookmarks.create({ parentId: trash.id, index: 0, url, title: title || url });
+  for (const b of (await bookmarks.getChildren(trash.id)).slice(200)) await bookmarks.remove(b.id);
+}
+
+// Pages this extension is opening: {tabId: {to, from, at, settled, seen}}. Where they redirect to is not the user
+// browsing on, and neither is a page changing its own address before the user has looked at it.
+const nav = () => read('session', 'nav');
+const SETTLE = 2000;
+
+/** Give each tab the address it stands for. Returns {tabs, busy: true if some page is still arriving}. */
+async function settle(list) {
+  const n = await nav();
+  let arriving = false;
+  let edited = false;
+  const now = Date.now();
+  const tabsNow = list.map((t) => {
+    const x = n[t.id];
+    if (!x) return t;
+    if (!x.settled) {
+      const there = t.url !== x.from && t.status === 'complete' && !t.pendingUrl;
+      if (!there) delete x.seen;
+      else if (x.seen?.url !== t.url) x.seen = { url: t.url, at: now };
+      edited = true;
+      if (now - x.at > 60000 || (there && now - x.seen.at >= SETTLE)) x.settled = true;
+      else arriving = true;
+    }
+    if (x.settled && t.active) { delete n[t.id]; edited = true; }
+    return { ...t, url: x.to, shown: x.settled ? t.url : undefined };
   });
-  for (let i = 0; i < list.length; i++) {
-    const t = list[i];
-    const title = t.title || t.url;
-    let b = match[i];
-    // As many tabs as links means this tab was browsed on: update its link in place.
-    if (!b && pool.length && list.length >= match.filter(Boolean).length + pool.length) b = pool.shift();
-    if (!b) {
-      b = await bookmarks.create({ parentId: id, index: i, title, url: t.url });
-      order.splice(i, 0, b.id);
-      continue;
-    }
-    if (b.url !== t.url) changed = true;
-    if (b.url !== t.url || (b.title !== title && t.status !== 'loading')) await bookmarks.update(b.id, { title, url: t.url });
-    if (order[i] !== b.id) {
-      await bookmarks.move(b.id, { parentId: id, index: i });
-      order.splice(order.indexOf(b.id), 1);
-      order.splice(i, 0, b.id);
-    }
-  }
-  if (pool.length) {
-    const trash = await ensureFolder((await root()).id, TRASH);
-    for (const b of pool) await bookmarks.move(b.id, { parentId: trash.id, index: 0 });
-    for (const b of (await bookmarks.getChildren(trash.id)).slice(200)) await bookmarks.remove(b.id);
-  }
-  if (changed || pool.length) pruneSoon();
+  if (edited) await storage.session.set({ nav: n });
+  return { tabs: tabsNow, arriving };
+}
+async function going(tabId, from, to) {
+  const n = await nav();
+  n[tabId] = { from, to, at: Date.now() };
+  await storage.session.set({ nav: n });
 }
 
-const synced = {}; // groupId -> what was last saved, so an unchanged group costs nothing
+/** Bring a project's tabs and links together. Without a group (it just closed) only the links are updated. */
+async function reconcile({ id, title, rec, list, pages, group }) {
+  const pairs = await read('session', 'pairs');
+  const known = list.some((t) => pairs[t.id]);
+  const byId = new Map(list.map((t) => [t.id, t]));
+  const p = plan({
+    tabs: list.map((t) => ({ id: t.id, url: t.url, title: t.title, busy: t.active })),
+    marks: pages, base: rec?.items || null, pairs: known ? pairs : null, now: Date.now(),
+  });
+  if (!p.items) return p; // the folder is being emptied by another computer
+  const titleOf = (t) => (t.status === 'loading' ? '' : t.title) || t.url;
+  const made = {};
+  for (const t of p.create) {
+    made[t.id] = (await bookmarks.create({ parentId: id, title: titleOf(byId.get(t.id)), url: t.url })).id;
+  }
+  for (const { b, tab } of p.update) await bookmarks.update(b, { url: tab.url, title: titleOf(byId.get(tab.id)) });
+  if (p.trash.length || p.keepCopy.length) await toTrash(p.trash, p.keepCopy);
+  const order = p.order.map((k) => (k.startsWith('tab:') ? made[k.slice(4)] : k)).filter((k) => !p.trash.includes(k));
+  const now = [...pages.map((b) => b.id).filter((b) => !p.trash.includes(b)), ...Object.values(made)];
+  if (now.join() !== order.join()) {
+    for (let i = 0; i < order.length; i++) {
+      if (now[i] === order[i]) continue;
+      await bookmarks.move(order[i], { parentId: id, index: i });
+      now.splice(now.indexOf(order[i]), 1);
+      now.splice(i, 0, order[i]);
+    }
+  }
+  // A title is only filled in once: titles that change by themselves ("(3) Inbox") would travel back and forth forever.
+  for (const it of p.items) {
+    const t = byId.get(it.tab);
+    const m = pages.find((b) => b.id === it.b);
+    if (m && m.title === m.url && m.url === it.u && t.status !== 'loading' && t.title && t.title !== m.title) await bookmarks.update(m.id, { title: t.title });
+  }
+  if (p.update.length || p.trash.length) pruneSoon();
+
+  const items = p.items.map((i) => ({ ...i, b: i.b && pages.some((m) => m.id === i.b) ? i.b : made[i.tab] || i.b }));
+  if (group) {
+    for (const { tab, url } of p.navigate) {
+      await going(tab, byId.get(tab).real, url);
+      await tabs.update(tab, { url });
+    }
+    if (p.close.length) await tabs.remove(p.close);
+    for (const m of p.open) {
+      const t = await tabs.create({ url: m.url, active: false, windowId: group.windowId });
+      await going(t.id, '', m.url);
+      await tabs.group({ groupId: group.id, tabIds: t.id });
+      items.push({ tab: t.id, b: m.id, u: m.url });
+    }
+    if (p.open.length || p.close.length || p.order.length) await arrange(group.id, order, items);
+  }
+  for (const i of items) {
+    if (i.b) pairs[i.tab] = i.b;
+    const shown = byId.get(i.tab)?.shown;
+    if (shown && shown !== i.u) i.shown = shown;
+  }
+  items.sort((a, b) => order.indexOf(a.b) - order.indexOf(b.b));
+  await storage.session.set({ pairs });
+  const next = { title: title || rec?.title, items: items.filter((i) => i.b).map(({ b, u, shown, at }) => ({ b, u, shown, at })) };
+  if (JSON.stringify(next) !== JSON.stringify(rec)) await storage.local.set({ [RECORD + id]: next });
+  return p;
+}
+
+/** Put a group's tabs in the order of its links. */
+async function arrange(groupId, order, items) {
+  const place = new Map(items.map((i) => [i.tab, order.indexOf(i.b)]));
+  const now = await tabs.query({ groupId });
+  if (now.some((t) => !(place.get(t.id) >= 0))) return; // it holds pages that can't be saved, or one about to close
+  const want = [...now].sort((a, b) => place.get(a.id) - place.get(b.id));
+  if (want.every((t, i) => t.id === now[i].id)) return;
+  for (let i = 0; i < want.length; i++) await tabs.move(want[i].id, { index: now[0].index + i });
+  await tabs.group({ groupId, tabIds: want.map((t) => t.id) });
+}
+
+const synced = {}; // groupId -> what was last compared, so an unchanged group costs little
+const emptied = {}; // groupId -> since when its folder has been empty
 async function sync(groupId) {
-  const [g, all] = await Promise.all([tabGroups.get(groupId).catch(() => null), tabs.query({ groupId })]);
+  if (!(await storage.session.get('started')).started) { startSoon(); return soon(groupId); }
+  const [g, all, l] = await Promise.all([tabGroups.get(groupId).catch(() => null), tabs.query({ groupId }), links()]);
   if (!g || !g.title.trim()) return; // gone = closed; unnamed = scratch
-  if (all.some((t) => t.pendingUrl && !saveable(t.url))) return soon(groupId); // still opening
-  const list = all.filter((t) => saveable(t.url));
+  const opening = await nav();
+  if (all.some((t) => t.pendingUrl && !saveable(t.url) && !opening[t.id])) return soon(groupId); // still opening
+  const settled = await settle(all.map((t) => ({ ...t, real: t.url })));
+  const list = settled.tabs.filter((t) => saveable(t.url));
+  if (settled.arriving) soon(groupId);
   if (!list.length) return;
-  const state = JSON.stringify([g.title, g.color, list.map((t) => [t.id, t.url, t.title, t.status])]);
-  if (synced[groupId] === state) return;
-  const project = await linkGroup(g);
+  const folder = l[g.id];
+  const [node, links0, spaces] = await Promise.all([folder && bookmarks.get(folder).catch(() => null), folder && pagesOf(folder).catch(() => null), listSpaces()]);
+  const state = () => JSON.stringify([g.title, g.color, spaces, list.map((t) => [t.id, t.url, t.shown, t.title, t.status, t.active])]);
+  const marksState = (n, ps) => JSON.stringify([n?.[0]?.title, n?.[0]?.parentId, ps?.map((b) => [b.id, b.url, b.title])]);
+  if (node && synced[groupId] === state() + marksState(node, links0)) return;
+  const project = await linkGroup(g, list);
   if (!project) return;
-  await writeFolder(project.id, list);
-  synced[groupId] = state;
+  if (!project.pages.length && project.rec) {
+    emptied[groupId] ??= Date.now();
+    if (Date.now() - emptied[groupId] < 45000) return; // about to be deleted, or not: look again on the next event
+    project.rec = null;
+  }
+  delete emptied[groupId];
+  const p = await reconcile({ ...project, list, group: g });
+  const waiting = await read('session', 'waiting');
+  if (!!waiting[groupId] !== p.waiting) {
+    if (p.waiting) waiting[groupId] = 1; else delete waiting[groupId];
+    await storage.session.set({ waiting });
+  }
+  const pages = await pagesOf(project.id);
+  synced[groupId] = state() + marksState([{ title: project.name, parentId: node?.[0]?.parentId }], pages);
   live[groupId] = Promise.resolve(new Map(list.map((t) => [t.id, t])));
   // Not awaited, so they don't hold up the next save.
-  backUp(project, list).catch(() => {});
+  backUp(project, pages.map(({ id, url, title }) => ({ b: id, url, title }))).catch(() => {});
   noteSoon();
-  indexPages(list);
+  indexPages(all.filter((t) => saveable(t.url)));
 }
 
 const failures = {};
@@ -265,16 +430,23 @@ function soon(groupId) {
 /** Every named group, not only the ones already saved, so a missed new group is caught too. */
 const recheckAll = async () => { for (const g of await tabGroups.query({})) if (g.title.trim() && !(g.id in timers)) soon(g.id); };
 
-/** Remember a tab's newest address at once, in case its group closes before the next save. */
+/** Remember a tab's newest address at once, in case its group closes before the next save, or the browser crashes. */
 function remember(t) {
   if (t.groupId < 0) return;
   live[t.groupId] ??= tabs.query({ groupId: t.groupId }).then((ts) => new Map(ts.map((x) => [x.id, x])));
   live[t.groupId] = live[t.groupId].then((m) => m.set(t.id, t));
   live[t.groupId].then(async (m) => {
-    const id = (await links())[t.groupId];
-    if (!id) return;
+    const { links: l = {}, pairs = {}, nav: n = {}, waiting = {} } = await storage.session.get(['links', 'pairs', 'nav', 'waiting']);
+    const id = l[t.groupId];
+    if (!id || n[t.id] || waiting[t.groupId]) return; // not the user's doing, or the links are newer than the tabs
     const { project, space, archived } = await locate(id);
-    if (!archived) await backUp({ id, name: project.title, space: space.title }, [...m.values()]);
+    if (archived) return;
+    const { items = [] } = await read('local', RECORD + id);
+    const now = [...m.values()].filter((x) => saveable(x.url)).map((x) => {
+      const i = items.find((i) => i.b === pairs[x.id]);
+      return { b: pairs[x.id], url: i && (n[x.id] || i.shown === x.url) ? i.u : x.url, title: x.title };
+    });
+    await backUp({ id, name: project.title, space: space.title }, now);
   }).catch(() => {});
 }
 
@@ -282,9 +454,8 @@ function remember(t) {
  * A short-term backup of each changed project, written at once to extension storage. Bookmarks aren't safe straight
  * away: a browser that has just started was measured taking 80 s or more to write them to disk.
  */
-const BACKUP = 'p:'; // + folderId -> {space, name, list, at}
-async function backUp({ id, name, space }, all) {
-  const list = all.filter((t) => saveable(t.url)).map(({ url, title }) => ({ url, title }));
+const BACKUP = 'p:'; // + folderId -> {space, name, list: [{b, url, title}], at}
+async function backUp({ id, name, space }, list) {
   if (!list.length) return;
   const old = await read('local', BACKUP + id);
   if (old.name === name && old.space === space && JSON.stringify(old.list) === JSON.stringify(list)) return;
@@ -295,14 +466,50 @@ async function dropOldBackups() {
   const old = (await backups()).filter(([, b]) => b.at < Date.now() - 3e5).map(([k]) => k);
   if (old.length) await storage.local.remove(old);
 }
-/** At startup: put back whatever the browser didn't manage to write. */
+/**
+ * At startup: put back whatever the browser didn't manage to write. Only adds and repairs: links that aren't in the
+ * backup may be new ones from another computer.
+ */
 async function restoreBackups() {
   for (const [key, { space, name, list }] of await backups()) {
     // Go by name, not id: after a crash the browser may hand a lost folder's id to another one.
-    const folder = await ensureFolder((await ensureSpace(space)).id, name);
-    await writeFolder(folder.id, list);
+    const parent = await ensureSpace(space);
+    const folder = await ensureFolder(parent.id, name);
+    const have = await pagesOf(folder.id);
+    for (const [i, { b, url, title }] of list.entries()) {
+      const own = have.find((m) => m.id === b);
+      if (own?.url === url || (!own && have.some((m) => m.url === url))) continue;
+      if (own) await bookmarks.update(b, { url, title });
+      else await bookmarks.create({ parentId: folder.id, index: Math.min(i, (await bookmarks.getChildren(folder.id)).length), url, title });
+    }
     await storage.local.remove(key);
   }
+}
+
+/** Two computers can create the same folder at the same moment. Both then merge them the same way: into the first. */
+async function mergeTwins(parentId, only) {
+  const first = {};
+  for (const f of await subfolders(parentId)) {
+    if (only && f.title !== only) continue;
+    const keep = (first[f.title] ??= f);
+    if (keep === f) continue;
+    const have = new Set((await pagesOf(keep.id)).map((b) => b.url));
+    for (const c of await bookmarks.getChildren(f.id)) {
+      if (c.url && (have.has(c.url) || (isStyle(c.url) && [...have].some(isStyle)))) await bookmarks.remove(c.id);
+      else await bookmarks.move(c.id, { parentId: keep.id });
+    }
+    const l = await links();
+    for (const g of Object.keys(l)) if (l[g] === f.id) l[g] = keep.id;
+    await storage.session.set({ links: l });
+    await storage.local.remove([RECORD + f.id, BACKUP + f.id]);
+    await change(bookmarks.remove(f.id)); // refuses if something arrived in it meanwhile
+  }
+}
+async function tidy() {
+  const top = await root();
+  await mergeTwins(top.parentId, ROOT);
+  await mergeTwins(top.id);
+  for (const s of [...(await listSpaces()), ...(await subfolders((await archiveRoot()).id))]) await mergeTwins(s.id);
 }
 
 let noteTimer;
@@ -324,7 +531,17 @@ tabs.query({}).then((ts) => ts.forEach((t) => (known[t.id] ??= t.groupId)));
 tabs.onUpdated.addListener((_, c, t) => {
   if (c.url || c.title || c.groupId !== undefined || c.status === 'complete') touch(t);
 });
-tabs.onActivated.addListener(noteSoon);
+tabs.onActivated.addListener(async () => {
+  noteSoon();
+  // The tab that was being looked at may have been waiting to catch up, or a followed page is now the user's.
+  const { waiting = {}, nav: n = {} } = await storage.session.get(['waiting', 'nav']);
+  Object.keys(waiting).forEach((g) => soon(+g));
+  for (const id of Object.keys(n)) tabs.get(+id).then((t) => t.active && soon(t.groupId), async () => {
+    const now = await nav();
+    delete now[id];
+    await storage.session.set({ nav: now });
+  });
+});
 tabs.onMoved.addListener((id) => tabs.get(id).then(touch).catch(() => {}));
 tabs.onRemoved.addListener((id, info) => {
   const g = known[id];
@@ -350,9 +567,14 @@ tabGroups.onRemoved.addListener((g) => {
     const l = await links();
     let id = l[g.id];
     const list = unsaved && last ? [...(await last).values()].filter((t) => saveable(t.url)) : [];
-    if (!id && list.length && g.title.trim()) id = (await linkGroup(g))?.id; // named and closed within a second
+    let project;
+    if (!id && list.length && g.title.trim()) id = (project = await linkGroup(g, list))?.id; // named and closed within a second
     if (!id) return;
-    if (list.length) await writeFolder(id, list);
+    if (list.length) {
+      const { tabs: settled } = await settle(list);
+      project ??= { id, rec: await read('local', RECORD + id), pages: await pagesOf(id).catch(() => null) };
+      if (project.pages) await reconcile({ ...project, list: settled, group: null });
+    }
     const now = await links();
     delete now[g.id];
     await storage.session.set({ links: now, closed: { id, at: Date.now() } });
@@ -433,12 +655,21 @@ async function open({ id, url }) {
     await tabGroups.update(g, { collapsed: false });
   } else {
     ts = [];
-    for (const b of await pagesOf(id)) ts.push({ ...(await tabs.create({ url: b.url, active: false })), url: b.url });
+    const pages = await pagesOf(id);
+    const pairs = await read('session', 'pairs');
+    for (const b of pages) {
+      const t = await tabs.create({ url: b.url, active: false });
+      await going(t.id, '', b.url);
+      pairs[t.id] = b.id;
+      ts.push({ ...t, url: b.url });
+    }
     if (!ts.length) return;
     g = await tabs.group({ tabIds: ts.map((t) => t.id) });
     l[g] = id;
-    await storage.session.set({ links: l });
+    await storage.session.set({ links: l, pairs });
     await dress(g, id);
+    const { title } = await tabGroups.get(g);
+    await storage.local.set({ [RECORD + id]: { title, items: pages.map((b) => ({ b: b.id, u: b.url })) } });
   }
   const target = ts.find((t) => t.url === url) || ts[0];
   const { windowId } = await tabs.update(target.id, { active: true });
@@ -486,12 +717,16 @@ async function remove({ id }) {
   const g = openGroupOf(await links(), id);
   if (g != null) await sync(g);
   const pages = (await pagesOf(id)).map(({ title, url }) => ({ title, url }));
-  const { deleted = [] } = await storage.local.get('deleted');
-  await storage.local.set({ deleted: [{ at: Date.now(), name: p.title, space: space.title, archived, pages }, ...deleted].slice(0, 10) });
+  await keepForUndo({ name: p.title, space: space.title, archived, pages });
   if (g != null) await closeGroup(g);
   await bookmarks.removeTree(id);
-  await storage.local.remove(BACKUP + id);
+  await storage.local.remove([BACKUP + id, RECORD + id]);
   await pruneWords();
+}
+
+async function keepForUndo(project) {
+  const { deleted = [] } = await storage.local.get('deleted');
+  await storage.local.set({ deleted: [{ at: Date.now(), ...project }, ...deleted].slice(0, 10) });
 }
 
 async function undo() {
@@ -526,15 +761,26 @@ chrome.runtime.onMessage.addListener((m, _, reply) => {
   return true;
 });
 
-// Group ids change on a browser restart, and links are lost on an update: reconnect by name.
-const relink = (delay) => setTimeout(() => serial(async () => {
-  await restoreBackups();
-  for (const g of await tabGroups.query({})) if (g.title.trim()) await linkGroup(g);
-  await pruneWords();
-}).catch(() => {}), delay);
-chrome.runtime.onStartup.addListener(() => relink(3000));
-chrome.runtime.onInstalled.addListener(() => relink(500));
+// Group ids change on a browser restart, and links are lost on an update. Nothing is compared until this has run.
+let starting;
+function startSoon(delay = 500) {
+  starting ??= setTimeout(() => serial(async () => {
+    if ((await storage.session.get('started')).started) return;
+    await moveOldStyles();
+    await restoreBackups();
+    await storage.session.set({ started: true });
+    await recheckAll();
+    pruneSoon();
+  }).catch((e) => logProblem(`start: ${e.message}`)).finally(() => { starting = null; }), delay);
+}
+chrome.runtime.onStartup.addListener(() => startSoon(3000));
+chrome.runtime.onInstalled.addListener(() => startSoon());
 
 // A safety net under the change events: look at every open project once a minute.
 chrome.alarms.create('save', { periodInMinutes: 1 });
-chrome.alarms.onAlarm.addListener(() => { recheckAll(); dropOldBackups(); });
+chrome.alarms.onAlarm.addListener(async () => {
+  if (!(await storage.session.get('started')).started) return startSoon();
+  recheckAll();
+  dropOldBackups();
+  serial(tidy).catch((e) => logProblem(`tidy: ${e.message}`));
+});
