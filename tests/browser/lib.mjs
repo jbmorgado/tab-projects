@@ -1,0 +1,19 @@
+import{connect,targets,evalIn,sleep,PORT}from'./cdp.mjs';export{sleep};
+export async function start(){const c=await connect();const L={c};
+ // helper id is path-derived; find it through its page
+ const {createHash}=await import('node:crypto');const {realpathSync}=await import('node:fs');
+ const id=d=>[...createHash('sha256').update(realpathSync(d)).digest('hex').slice(0,32)].map(h=>String.fromCharCode(97+parseInt(h,16))).join('');
+ L.tgm=id(import.meta.dirname+'/../../dist');L.hid=id(import.meta.dirname+'/helper');
+ const url=`chrome-extension://${L.hid}/o.html`;
+ let t=(await targets(c)).find(t=>t.type==='page'&&t.url===url);
+ if(!t){const r=await c.send('Target.createTarget',{url,background:true});await sleep(1500);t={targetId:r.targetId}}
+ L.h=async(f,...a)=>evalIn(c,t.targetId,`(${f})(...${JSON.stringify(a)})`);
+ L.folders=()=>L.h(async()=>{const r=(await chrome.bookmarks.getSubTree('2'))[0].children.find(x=>x.title==='Tab Group Manager');const w=(n)=>Object.fromEntries((n.children||[]).filter(x=>x.children).map((x,i)=>[x.title+(i&&n.children.slice(0,i).some(y=>y.title===x.title)?'#dup'+i:''),x.children.map(b=>b.url?b.url.replace('http://localhost:8799/',''):'['+b.title+':'+b.children.length+']')]));return r?w(r):null});
+ L.groups=()=>L.h(async()=>{const g=await chrome.tabGroups.query({});const o={};for(const x of g)o[x.title+'|'+x.color+'|'+x.id]=(await chrome.tabs.query({groupId:x.id})).map(t=>(t.url||t.pendingUrl).replace('http://localhost:8799/','').replace(/chrome-extension.*url=([^&]*).*/,(m,u)=>'LAZY '+decodeURIComponent(decodeURIComponent(u)).replace('http://localhost:8799/','')));return o});
+ L.mk=(title,color,paths)=>L.h(async(title,color,paths)=>{const ids=[];for(const p of paths)ids.push((await chrome.tabs.create({url:'http://localhost:8799/'+p,active:false})).id);const g=await chrome.tabs.group({tabIds:ids});await chrome.tabGroups.update(g,{title,color});return{g,ids}},title,color,paths);
+ // same messages the extension's own popup sends
+ L.popup=async(command,detail={})=>{const r=await c.send('Target.createTarget',{url:`chrome-extension://${L.tgm}/app.html`,background:true});await sleep(1500);try{return await evalIn(c,r.targetId,`new Promise(a=>chrome.runtime.sendMessage(${JSON.stringify({command,detail})},x=>a(x??chrome.runtime.lastError?.message)))`)}finally{await c.send('Target.closeTarget',{targetId:r.targetId})}};
+ L.fid=t=>L.h(async t=>(await chrome.bookmarks.search({title:t})).find(b=>!b.url)?.id,t);
+ L.swAlive=async()=>(await targets(c)).some(t=>t.type==='service_worker'&&t.url.includes(L.tgm));
+ return L}
+export const show=(l,x)=>console.log('\n## '+l+'\n'+JSON.stringify(x,null,1).replace(/\n\s{2,}/g,' ').replace(/\n \]/g,' ]'));

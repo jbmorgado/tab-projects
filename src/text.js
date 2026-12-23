@@ -1,0 +1,69 @@
+// Pure helpers shared by the background worker and the popup.
+export const COLORS = ['blue', 'green', 'purple', 'orange', 'red', 'cyan', 'pink', 'yellow', 'grey'];
+export const UNSORTED = 'Unsorted';
+export const MAX_KEYWORDS = 300;
+
+/** Lower-case and strip accents, so "publico" finds "Público". */
+export const fold = (s) => (s || '').toLowerCase().normalize('NFD').replace(/\p{M}/gu, '');
+
+/** Storage key for a page's keywords; the #fragment is the same page. */
+export const wordsKey = (url) => 'w:' + url.replace(/#.*$/, '');
+
+const STOP = new Set(
+  ('the and for are but not you all any can had her was one our out has him his how its may new now old see two way who did get let say she too use ' +
+    'that with have this will your from they know want been much some time very when come here just like long make many more only over such take than them well were what ' +
+    'que para com uma por mais dos das como mas foi ele ela seu sua isso esta este nos nas aos entre sobre tambem quando muito').split(' '),
+);
+
+/** The most frequent words of a page: small enough to keep, enough to find it again. */
+export function keywords(text) {
+  const count = new Map();
+  for (const [w] of fold(text).matchAll(/[\p{L}\p{N}][\p{L}\p{N}_-]{2,30}/gu)) {
+    if (!STOP.has(w)) count.set(w, (count.get(w) || 0) + 1);
+  }
+  return [...count].sort((a, b) => b[1] - a[1]).slice(0, MAX_KEYWORDS).map(([w]) => w).join(' ');
+}
+
+/** "AI/Tests", "AI · Tests" or "🤖 AI · Tests" -> {space, name}. Only the first separator counts. */
+export function parseTitle(title, spaces = []) {
+  const m = title.trim().match(/^(.*?)\s*(?:\/|·)\s*(.*)$/);
+  if (!m || !m[1]) return { space: UNSORTED, name: (m ? m[2] : title).trim() };
+  const raw = m[1].trim();
+  const known = spaces.find((s) => [s.name, `${s.icon} ${s.name}`].some((n) => fold(n) === fold(raw)));
+  const bare = raw.replace(/^\p{Extended_Pictographic}[\p{Extended_Pictographic}\p{Emoji_Modifier}\u200d\ufe0f]*\s*/u, '');
+  return { space: known?.name || bare || raw, name: m[2].trim() };
+}
+
+/** Drawn icons are stored as "icon:name". A group title is plain text, so only emoji can appear in it. */
+export const isDrawn = (icon) => /^icon:/.test(icon || '');
+
+export const groupTitle = (space, name) =>
+  space.name === UNSORTED ? name : `${space.icon && !isDrawn(space.icon) ? space.icon + ' ' : ''}${space.name} · ${name}`;
+
+/** Which projects match, and through which page. Names and titles win over page text. */
+export function search(projects, query, words) {
+  const terms = fold(query).split(/\s+/).filter(Boolean);
+  if (!terms.length) return projects;
+  const all = (hay) => terms.every((t) => hay.includes(t));
+  return projects.flatMap((p) => {
+    const own = fold(`${p.space} ${p.name}`);
+    if (all(own)) return [p];
+    const text = (b) => `${own} ${fold(b.title)} ${fold(b.url.replace(/^\w+:\/\//, ''))}`;
+    const byTitle = p.pages.find((b) => all(text(b)));
+    if (byTitle) return [{ ...p, hit: byTitle }];
+    const byText = p.pages.find((b) => all(`${text(b)} ${words[wordsKey(b.url)]?.words || ''}`));
+    return byText ? [{ ...p, hit: byText, inText: true }] : [];
+  });
+}
+
+/**
+ * Pick the "Other bookmarks" folder to use. A signed-in Chrome can have two, one in the account and one local, and
+ * their ids aren't fixed. `holding` lists the ids that already contain projects: those win, then the account's folder.
+ */
+export function pickOther(topLevel, holding = []) {
+  const others = topLevel.filter((n) => n.folderType === 'other');
+  if (!others.length) return topLevel.find((n) => n.id === '2');
+  const holders = others.filter((n) => holding.includes(n.id));
+  const from = holders.length ? holders : others;
+  return from.find((n) => n.syncing) || from[0];
+}
