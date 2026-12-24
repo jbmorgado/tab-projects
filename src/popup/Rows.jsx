@@ -1,24 +1,16 @@
 import { createContext, useContext, useState } from 'react';
 import { ChevronRight, Folder, Pencil } from 'lucide-react';
-import { inside, renamed } from '../tree.js';
+import { inside, isSlot, renamed } from '../tree.js';
 import Group from './Group.jsx';
 
-/** What every row needs: {send, onOpen, spaces, folded, toggle, drag, over, begin, dropOn, draggable, current, currentRef}. */
+/** What every row needs: {send, onOpen, onClose, spaces, folded, toggle, slot, home, begin, dropOn, draggable, current, currentRef}. */
 export const Tree = createContext(null);
 
-/** Makes a row a place to drop on (see useDragging). */
-export function usePlace(spaceId, path) {
-  const { over } = useContext(Tree);
-  const here = over?.spaceId === spaceId && over.path === path;
-  return [here ? `drop-${over.where}` : '', { 'data-space': spaceId, 'data-path': path }];
-}
-
-/** Makes a workspace something to drag and to drop a workspace on: [class, attributes for the place, handlers for the handle]. */
+/** Makes a workspace something to drag, and a place for others: [attributes for the place, handlers for the handle]. */
 export function useHome(space, free) {
-  const { drag, over, begin, dropOn, spaces } = useContext(Tree);
-  if (!free) return ['', {}, {}];
-  const className = drag?.home === space.id ? 'dragged' : over?.home === space.id ? `drop-${over.where}` : '';
-  return [className, { 'data-home': space.id }, space.fixed ? {} : {
+  const { home, begin, dropOn, spaces } = useContext(Tree);
+  if (!free) return [{}, {}];
+  return [{ 'data-home': space.id, 'data-slot': home === space.id ? '' : undefined }, space.fixed ? {} : {
     onPointerDown: (e) => begin(e, { home: space.id }),
     onKeyDown: (e) => { // the same without a mouse
       const by = e.altKey && { ArrowUp: [-1, 'before'], ArrowDown: [1, 'after'] }[e.key];
@@ -30,6 +22,9 @@ export function useHome(space, free) {
   }];
 }
 
+/** What to show inside something folded: only what is being dragged into it, so it can be seen where it goes. */
+export const peek = (nodes, slot) => (slot ? nodes.filter((n) => inside(n).some((p) => slot.ids.has(p.id))) : []);
+
 export default function Rows({ nodes, space, spaceId }) {
   return nodes.map((n, i) => (
     <Row key={n.project?.id || n.path} node={n} space={space} spaceId={spaceId} prev={nodes[i - 1]} next={nodes[i + 1]} />
@@ -38,9 +33,14 @@ export default function Rows({ nodes, space, spaceId }) {
 
 function Row({ node, space, spaceId, prev, next }) {
   const t = useContext(Tree);
-  const [className, place] = usePlace(spaceId, node.path);
   const key = `${spaceId}/${node.path}`;
   const shut = !node.project && t.folded.has(key);
+  const place = { 'data-space': spaceId, 'data-path': node.path };
+  if (t.slot && isSlot(node, spaceId, t.slot)) { // the dragged one, at the place it would get
+    return <div className="row slot" {...place} data-slot=""><span className="label"><span>{!node.project && <Folder size={13} />}<b>{node.name}</b></span></span></div>;
+  }
+  const taking = t.slot?.spaceId === spaceId && t.slot.path.split('/').slice(0, -1).join('/') === node.path;
+  const kids = shut ? peek(node.kids, t.slot) : node.kids;
   const move = !t.draggable ? {} : {
     onPointerDown: (e) => t.begin(e, { spaceId, node }),
     onKeyDown: (e) => { // the same without a mouse
@@ -52,12 +52,12 @@ function Row({ node, space, spaceId, prev, next }) {
   };
   return (
     <>
-      <div className={`row ${className} ${t.drag?.node?.path === node.path && t.drag.spaceId === spaceId ? 'dragged' : ''}`} {...place} {...move}>
+      <div className={`row ${taking ? 'taking' : ''}`} {...place} {...move}>
         {node.project
           ? <Group project={node.project} node={node} name={node.name} space={space} innerRef={node.project === t.current ? t.currentRef : null} />
           : <FolderRow node={node} shut={shut} onToggle={() => t.toggle(key)} />}
       </div>
-      {node.kids.length > 0 && !shut && <div className="kids"><Rows nodes={node.kids} space={space} spaceId={spaceId} /></div>}
+      {kids.length > 0 && <div className="kids"><Rows nodes={kids} space={space} spaceId={spaceId} /></div>}
     </>
   );
 }

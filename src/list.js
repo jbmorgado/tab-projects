@@ -6,13 +6,15 @@ export const TRASH = '_Removed';
 export const ARCHIVE = '_Archive'; // holds <Workspace>/<Project>, like the root
 
 export async function readList(rootId) {
-  const [[top], { links = {}, closed }, { deleted = [] }, fileAccess] = await Promise.all([
+  const [[top], { links = {}, closed }, { deleted = [] }, fileAccess, groups] = await Promise.all([
     chrome.bookmarks.getSubTree(rootId), chrome.storage.session.get(['links', 'closed']), chrome.storage.local.get('deleted'),
-    chrome.extension.isAllowedFileSchemeAccess(),
+    chrome.extension.isAllowedFileSchemeAccess(), chrome.tabGroups.query({}),
   ]);
   const folders = (n) => (n?.children || []).filter((b) => !b.url);
   const pages = (n) => n.children.filter((b) => b.url && !isStyle(b.url)).map(({ title, url }) => ({ title, url }));
-  const group = Object.fromEntries(Object.entries(links).map(([g, f]) => [f, +g]));
+  // Closing a group in the tab strip is seen here at once; the links are only brought up to date after saving it.
+  const alive = new Set(groups.map((g) => g.id));
+  const group = Object.fromEntries(Object.entries(links).filter(([g]) => alive.has(+g)).map(([g, f]) => [f, +g]));
   const special = (title) => folders(top).find((f) => f.title === title);
   const projects = [];
   const add = (s, archived) => {

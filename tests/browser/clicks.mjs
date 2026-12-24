@@ -35,8 +35,7 @@ const until = async (f, want) => { for (let i = 0; i < 50; i++) { if ((await f()
 const again = async () => { if (!(await find())) await openReal(); };
 const log = [];
 for (let k = 0; k < 6; k++) {
-  await again(); await mouse(`g.querySelector('.more')`, k % 5); await wait(200);
-  await mouse(`[...g.querySelectorAll('.menu button')].find(b=>b.textContent==='Close')`, k % 5); log.push(await until(isOpen, false)); await wait(500);
+  await again(); await mouse(`g.querySelector('.label')`, k % 5); log.push(await until(isOpen, false)); await wait(500);
   await again(); await mouse(`g.querySelector('.label')`, k % 5); log.push(await until(isOpen, true)); await wait(700);
 }
 ck('closing and opening a group six times, also with an unsteady hand', log.every(Boolean), log);

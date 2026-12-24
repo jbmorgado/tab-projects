@@ -53,15 +53,17 @@ li button:hover { background: color-mix(in srgb, var(--hue) 14%, transparent); }
 .folder b { font-weight: 500; } .space b { font-weight: 650; } .space svg:not(:first-child) { color: light-dark(var(--hue), color-mix(in srgb, var(--hue) 60%, #fff)); }
 section + section { margin-top: 3px; } .kids { margin-left: 9px; padding-left: 5px; border-left: 1.5px solid color-mix(in srgb, var(--hue) 35%, transparent); }
 .folder .more, .space .more { visibility: hidden; } .head:hover .more, .head .more:focus-visible { visibility: visible; }
-.row, .head.space, section, .ri { position: relative; } .row, .head.space { user-select: none; } .dragged { opacity: .4; }
-.drop-before::before, .drop-after::after { content: ''; position: absolute; left: 2px; right: 2px; height: 2px; border-radius: 1px; background: var(--blue); z-index: 1; pointer-events: none; }
-.drop-before::before { top: -1px; } .drop-after::after { bottom: -1px; } .drop-into { box-shadow: inset 0 0 0 1.5px var(--blue); background: color-mix(in srgb, var(--blue) 16%, transparent); border-radius: 7px; }
-.ghost { position: fixed; top: 0; left: 0; z-index: 9; pointer-events: none; display: flex; align-items: center; gap: 6px; max-width: 300px; padding: 4px 6px; border-radius: 9px; background: var(--card); box-shadow: 0 0 0 1px var(--line), 0 5px 16px #0005; }
-.ghost small { flex: none; max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: light-dark(var(--blue), #8ab4f8); font-size: 11.5px; } .ghost small:empty { display: none; }
+main, .spaces, .row, .head.space, section, .ri { position: relative; } .row, .head.space { user-select: none; }
+/* Dragging: the label itself is at the pointer, and an outline of it in the list, at the place it would get. */
+.slot { min-height: 25px; display: flex; align-items: center; padding-left: 22px; border-radius: 7px; background: color-mix(in srgb, var(--hue) 14%, transparent); } .slot .label { opacity: .55; } .slot .label > span { border-style: dashed; }
+.taking > .group > .head, .taking > .head { box-shadow: inset 0 0 0 1.5px var(--hue); }
+section[data-slot], .ri[data-slot] { opacity: .35; }
+.ghost { position: fixed; top: 0; left: 0; z-index: 9; pointer-events: none; max-width: 300px; border-radius: 7px; background: var(--card); box-shadow: 0 4px 14px #0006; }
+.ghost .fold { padding: 0 9px 0 5px; } .ghost .fold > svg:first-child { display: none; } .dragging, .dragging * { cursor: grabbing !important; }
 
 .editor { display: grid; gap: 12px; } .editor > input { padding: 7px 10px; background: var(--soft); border: 1px solid var(--line); border-radius: 7px; } .editor p { margin: 0; font-size: 12px; color: var(--dim); }
 .swatches { display: flex; gap: 9px; padding: 2px; } .swatches button { width: 24px; height: 24px; border-radius: 50%; } .swatches [aria-pressed=true] { outline: 2px solid var(--ink); outline-offset: 2px; }
 .tabs { display: flex; gap: 4px; } .tabs button { padding: 4px 12px; border-radius: 7px; color: var(--dim); } .tabs [aria-pressed=true] { background: var(--soft); color: var(--ink); font-weight: 600; }
-.icons { display: grid; grid-template-columns: repeat(10, 1fr); gap: 3px; } .icons button { height: 32px; display: grid; place-items: center; border-radius: 7px; font-size: 17px; } .icons button:hover { background: var(--soft); }
+.icons { max-height: 200px; overflow: auto; display: grid; grid-template-columns: repeat(10, 1fr); gap: 3px; } .icons h4 { grid-column: 1 / -1; margin: 6px 2px 0; } .icons > p { grid-column: 1 / -1; margin: 8px 2px; } .icons button { height: 32px; display: grid; place-items: center; border-radius: 7px; font-size: 17px; } .icons button:hover { background: var(--soft); }
 .icons [aria-pressed=true] { background: color-mix(in srgb, var(--hue) 22%, transparent); box-shadow: inset 0 0 0 1.5px var(--hue); }
 .buttons { display: flex; gap: 6px; } .buttons button { padding: 6px 13px; border: 1px solid var(--line); border-radius: 7px; }

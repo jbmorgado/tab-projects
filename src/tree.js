@@ -29,9 +29,10 @@ export const renamed = (node, path) =>
   inside(node).map((p) => ({ id: p.id, name: tidyName(path) + tidyName(p.name).slice(node.path.length) }));
 
 /**
- * What dropping a node does: {spaceId, before, items: [{id, name}]}, or null if it can't go there.
+ * What dropping a node does: {spaceId, path, before, items: [{id, name}]}, or null if it can't go there.
  * target: {spaceId, path, where: 'before' | 'after' | 'into'}; an empty path is the workspace itself.
- * The items end up in front of the project `before`, or last when that is null.
+ * The items end up in front of the project `before`, or last when that is null; `path` is what the node is called then.
+ * Into means as the first one inside, so that it appears right where it is held.
  */
 export function drop(projects, dragged, target) {
   const { node } = dragged;
@@ -40,19 +41,22 @@ export function drop(projects, dragged, target) {
   const moving = new Set(inside(node).map((p) => p.id));
   const folder = target.where === 'into' ? target.path : target.path.split('/').slice(0, -1).join('/');
   let before = null;
-  if (target.where !== 'into') {
-    let siblings = tree(all);
-    for (const name of parts(folder)) siblings = siblings.find((n) => n.name === name)?.kids || [];
-    const i = siblings.findIndex((n) => n.path === target.path);
-    // A folder stands where its first project is. Scattered ones can be listed in another order than they are stored.
-    for (const n of siblings.slice(target.where === 'before' ? i : i + 1)) {
-      const ids = new Set(inside(n).map((p) => p.id));
-      before = all.find((p) => ids.has(p.id) && !moving.has(p.id))?.id ?? null;
-      if (before) break;
-    }
+  let siblings = tree(all);
+  for (const name of parts(folder)) siblings = siblings.find((n) => n.name === name)?.kids || [];
+  const i = target.where === 'into' ? -1 : siblings.findIndex((n) => n.path === target.path);
+  // A folder stands where its first project is. Scattered ones can be listed in another order than they are stored.
+  for (const n of siblings.slice(target.where === 'before' ? i : i + 1)) {
+    const ids = new Set(inside(n).map((p) => p.id));
+    before = all.find((p) => ids.has(p.id) && !moving.has(p.id))?.id ?? null;
+    if (before) break;
   }
-  return { spaceId: target.spaceId, before, items: renamed(node, folder ? `${folder}/${node.name}` : node.name) };
+  const path = folder ? `${folder}/${node.name}` : node.name;
+  return { spaceId: target.spaceId, path, before, items: renamed(node, path) };
 }
+
+/** Is this node the dragged one, in a list that shows it at its new place? slot: {ids, spaceId, path}. */
+export const isSlot = (node, spaceId, slot) => spaceId === slot.spaceId && inside(node).every((p) => slot.ids.has(p.id))
+  && !slot.path.startsWith(`${node.path}/`); // a folder with nothing else in it
 
 /** The same change made to the list being shown, so it doesn't have to wait for the bookmarks. */
 export function applied(projects, { spaceId, before, items }) {

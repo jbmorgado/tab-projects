@@ -18,7 +18,7 @@ test('dropping before, after and into', () => {
   assert.deepEqual(after(ps, 'B', { path: 'A', where: 'before' }), ['B', 'A', ['F', ['x', 'y']]]);
   assert.deepEqual(after(ps, 'A', { path: 'F', where: 'after' }), [['F', ['x', 'y']], 'A', 'B']);
   assert.deepEqual(after(ps, 'A', { path: 'F/x', where: 'after' }), [['F', ['x', 'A', 'y']], 'B']);
-  assert.deepEqual(after(ps, 'A', { path: 'F', where: 'into' }), [['F', ['x', 'y', 'A']], 'B']);
+  assert.deepEqual(after(ps, 'A', { path: 'F', where: 'into' }), [['F', ['A', 'x', 'y']], 'B']);
   assert.deepEqual(after(ps, 'F', { path: 'B', where: 'after' }), ['A', 'B', ['F', ['x', 'y']]]);
   assert.deepEqual(after(ps, 'F/x', { path: 'F', where: 'before' }), ['A', 'x', ['F', ['y']], 'B']);
 });
@@ -39,7 +39,7 @@ test('scattered folders keep their visible order', () => {
 test('moving to another workspace takes a whole folder along', () => {
   const ps = [...P('F/x', 'F/y'), { id: 'h', name: 'H', spaceId: 'h', space: 'Home' }];
   const m = drop(ps, { spaceId: 'w', node: at(ps, 'F') }, { spaceId: 'h', path: '', where: 'into' });
-  assert.deepEqual(m, { spaceId: 'h', before: null, items: [{ id: 'f/x', name: 'F/x' }, { id: 'f/y', name: 'F/y' }] });
+  assert.deepEqual(m, { spaceId: 'h', path: 'F', before: 'h', items: [{ id: 'f/x', name: 'F/x' }, { id: 'f/y', name: 'F/y' }] });
 });
 test('renaming a folder renames everything in it', () => {
   const ps = P('F', 'F/x', 'F / y');

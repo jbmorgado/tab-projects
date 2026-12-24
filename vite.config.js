@@ -1,10 +1,15 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+import { iconSet } from './build/icons.js';
 
 // Two entries: the popup page and the background service worker.
 export default defineConfig({
   base: './',
-  plugins: [react()],
+  plugins: [react(), {
+    name: 'icons',
+    resolveId: (id) => (id === 'virtual:icons' ? '\0all/icons' : undefined),
+    load: (id) => (id === '\0all/icons' ? `export default JSON.parse(${JSON.stringify(JSON.stringify(iconSet()))})` : undefined),
+  }],
   build: {
     modulePreload: { polyfill: false },
     rollupOptions: {

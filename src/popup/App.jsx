@@ -6,12 +6,15 @@ import { applied, drop, dropSpace, inside, ordered, tree } from '../tree.js';
 import Group, { Favicon } from './Group.jsx';
 import SpaceEditor, { HUE } from './SpaceEditor.jsx';
 import { SpaceIcon } from './icons.jsx';
-import Rows, { Tree, useHome, usePlace } from './Rows.jsx';
+import Rows, { Tree, peek, useHome } from './Rows.jsx';
 import { useDragging } from './useDragging.js';
 
 // What the popup showed last is kept in localStorage, the only storage that can be read before the first drawing.
 const kept = (key, none) => { try { return JSON.parse(localStorage.getItem(key)) ?? none; } catch { return none; } };
 const keep = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* full: it only makes opening slower */ } };
+
+/** The projects after a move. The archive stays as it is. */
+const moved = (projects, m) => [...applied(projects.filter((p) => !p.archived), m), ...projects.filter((p) => p.archived)];
 
 export default function App({ typed }) {
   const [data, setData] = useState(() => kept('list', null));
@@ -24,9 +27,11 @@ export default function App({ typed }) {
   const [error, setError] = useState('');
   const current = useRef(null);
 
+  const busy = useRef(0); // commands under way: what the bookmarks say halfway one is not worth showing
   const show = (d) => { setData(d); keep('list', { ...d, closed: null, undo: null }); }; // those two are only true for minutes
   const send = async (cmd, args) => {
-    const r = await chrome.runtime.sendMessage({ cmd, args });
+    busy.current++;
+    const r = await chrome.runtime.sendMessage({ cmd, args }).finally(() => { busy.current--; });
     setError(r.error || '');
     if (!r.error) show(r);
     return !r.error;
@@ -36,11 +41,43 @@ export default function App({ typed }) {
     if (data?.rootId) readList(data.rootId).then((d) => { if (!answered) show(d); }, () => {});
     send('list').then(() => { answered = true; }); // creates the folders the first time, and knows about unsaved changes
   }, []);
+  // Groups are also closed, deleted and renamed in the tab strip, and changed by sync: follow that while this is open.
+  const dragging = useRef(false);
+  const rootId = data?.rootId;
+  useEffect(() => {
+    if (!rootId) return;
+    let timer;
+    let gone = false;
+    const look = async () => {
+      if (busy.current || dragging.current) return again();
+      const d = await readList(rootId).catch(() => null);
+      if (gone || !d) return;
+      if (busy.current || dragging.current) again(); else show(d);
+    };
+    const again = () => { clearTimeout(timer); timer = setTimeout(look, 120); }; // changes come in bursts
+    const stored = (c) => (c.links || c.closed || c.deleted) && again();
+    const { bookmarks: b, tabGroups: g, storage: s } = chrome;
+    const events = [b.onCreated, b.onRemoved, b.onChanged, b.onMoved, g.onCreated, g.onRemoved, g.onUpdated];
+    for (const e of events) e.addListener(again);
+    s.onChanged.addListener(stored);
+    return () => { gone = true; clearTimeout(timer); for (const e of events) e.removeListener(again); s.onChanged.removeListener(stored); };
+  }, [rootId]);
   useEffect(() => { if (query && !words) chrome.storage.local.get(null).then(setWords); }, [query]);
   useEffect(() => { current.current?.scrollIntoView({ block: 'nearest' }); }, [selected]);
 
   const go = (id) => { setView(id); setEditing(null); setSelected(0); setError(''); keep('view', id); };
-  const spaces = useMemo(() => ordered(data?.spaces || []), [data]);
+  const { drag, target, begin } = useDragging((target, dragged) => dropOn(target, dragged));
+  dragging.current = !!drag;
+  // While something is dragged, everything is drawn as it would be after letting go.
+  const { spaces, projects, slot } = useMemo(() => {
+    const { spaces = [], projects = [] } = data || {};
+    if (drag?.home) return { spaces: ordered(spaces, target && dropSpace(spaces, drag.home, target)), projects };
+    const m = drag && target && drop(projects.filter((p) => !p.archived), drag, target);
+    return {
+      spaces: ordered(spaces), projects: m ? moved(projects, m) : projects,
+      slot: drag && { ids: new Set(inside(drag.node).map((p) => p.id)), spaceId: (m || drag).spaceId, path: m ? m.path : drag.node.path },
+    };
+  }, [data, drag, target]);
   const space = spaces.find((s) => s.id === view);
   const inArchive = view === 'archive';
   const spaceOf = (p) => spaces.find((s) => s.name === p.space) || { name: p.space, color: 'grey', icon: '' };
@@ -48,7 +85,7 @@ export default function App({ typed }) {
   // A search looks in every workspace; the archive is only searched while it is showing. Its results are a plain list.
   // Otherwise: workspaces, with their folders and projects inside, in the order the user gave them.
   const { found, sections, rows, archivedHits } = useMemo(() => {
-    const hits = search(data?.projects || [], query, words || {});
+    const hits = search(projects, query, words || {});
     const shown = hits.filter((p) => p.archived === inArchive);
     const archivedHits = query && !inArchive ? hits.filter((p) => p.archived).length : 0;
     if (query) return { found: shown, sections: [], rows: shown, archivedHits };
@@ -56,12 +93,17 @@ export default function App({ typed }) {
     const sections = homes.map((s) => ({ space: s, nodes: tree(shown.filter((p) => p.spaceId === s.id)) }));
     const visible = (id, nodes) => nodes.flatMap((n) => [...(n.project ? [n.project] : []), ...(!n.project && folded.has(`${id}/${n.path}`) ? [] : visible(id, n.kids))]);
     return { found: [], sections, rows: sections.flatMap((s) => (!space && folded.has(`${s.space.id}/`) ? [] : visible(s.space.id, s.nodes))), archivedHits };
-  }, [data, query, words, view, spaces, folded]);
+  }, [projects, query, words, view, spaces, folded]);
   // Links taken out of projects, by closing a tab or because another computer's version won.
   const removed = !inArchive ? [] : (data?.removed || []).filter((b) => fold(query).split(/\s+/).every((t) => fold(`${b.title} ${b.url}`).includes(t)));
   const active = rows[Math.min(selected, rows.length - 1)];
 
   const openProject = async (p, url) => (await send('open', { id: p.id, url })) && window.close();
+  const back = (ok) => ok || readList(rootId).then(show); // to how it really is
+  const closeProject = (p) => {
+    setData({ ...data, projects: data.projects.map((x) => (x.id === p.id ? { ...x, groupId: null } : x)) });
+    send('store', { id: p.id }).then(back);
+  };
   const onKeyDown = (e) => {
     if (e.key === 'ArrowDown') setSelected(Math.min(selected + 1, rows.length - 1));
     else if (e.key === 'ArrowUp') setSelected(Math.max(selected - 1, 0));
@@ -76,7 +118,6 @@ export default function App({ typed }) {
     keep('folded', [...next]);
   };
   const dropOn = (target, dragged) => {
-    const back = (ok) => ok || readList(data.rootId).then(show); // to how it really is
     if (dragged.home) {
       const m = dropSpace(data.spaces, dragged.home, target);
       if (!m) return;
@@ -86,15 +127,16 @@ export default function App({ typed }) {
     const live = data.projects.filter((p) => !p.archived);
     const m = drop(live, dragged, target);
     if (!m) return;
-    setData({ ...data, projects: [...applied(live, m), ...data.projects.filter((p) => p.archived)] });
+    const next = moved(data.projects, m);
+    if (JSON.stringify(next) === JSON.stringify(data.projects)) return; // put back where it was
+    setData({ ...data, projects: next });
     send('place', m).then(back);
   };
-  const { drag, over, begin } = useDragging(dropOn);
   if (!data) return <div className="popup" />;
 
   const closed = data.projects.find((p) => p.id === data.closed && p.groupId == null);
   const item = (id, name) => ({ name, on: view === id && !editing && !query, onClick: () => { setQuery(''); go(id); } });
-  const context = { send, onOpen: openProject, spaces, folded, toggle, drag, over, begin, dropOn, draggable: !inArchive, current: active, currentRef: current };
+  const context = { send, onOpen: openProject, onClose: closeProject, spaces, folded, toggle, slot, home: drag?.home, begin, dropOn, draggable: !inArchive, current: active, currentRef: current };
   return (
     <Tree.Provider value={context}><div className="popup">
       <nav aria-label="Workspaces">
@@ -146,25 +188,25 @@ export default function App({ typed }) {
 
 /** One of the icons on the left. A workspace can be dragged there. */
 function Item({ name, on, onClick, space, children }) {
-  const [className, place, handle] = useHome(space, !!space);
-  return <button className={`ri ${className}`} aria-pressed={on} style={{ '--hue': space ? HUE[space.color] : '#6b7280' }} title={name} onClick={onClick} {...place} {...handle}>{children}<span>{name}</span></button>;
+  const [place, handle] = useHome(space, !!space);
+  return <button className="ri" aria-pressed={on} style={{ '--hue': space ? HUE[space.color] : '#6b7280' }} title={name} onClick={onClick} {...place} {...handle}>{children}<span>{name}</span></button>;
 }
 
 /** A workspace in the "All" and archive lists: a heading that folds, with everything in it below. */
 function Space({ space, nodes, onEdit }) {
-  const { folded, toggle } = useContext(Tree);
-  const [className, place] = usePlace(space.id, '');
-  const [homeClass, home, handle] = useHome(space, !!onEdit); // not in the archive
+  const { folded, toggle, slot, home } = useContext(Tree);
+  const [place, handle] = useHome(space, !!onEdit); // not in the archive
   const key = `${space.id}/`;
   const shut = folded.has(key);
+  const shown = home === space.id ? [] : shut ? peek(nodes, slot) : nodes; // while it is dragged, only its heading
   return (
-    <section className={homeClass} style={{ '--hue': HUE[space.color] }} {...home}>
-      <div className={`head space ${className}`} {...place} {...handle}>
+    <section style={{ '--hue': HUE[space.color] }} {...place}>
+      <div className="head space" data-space={space.id} data-path="" {...handle}>
         <button className="fold" aria-expanded={!shut} onClick={() => toggle(key)}><ChevronRight size={14} /><SpaceIcon icon={space.icon} size={15} /><b>{space.name}</b></button>
         <span className="n">{nodes.flatMap(inside).length}</span>
         {onEdit && <button className="more" aria-label={`Edit ${space.name}`} title="Edit workspace" onClick={onEdit}><Pencil size={13} /></button>}
       </div>
-      {!shut && nodes.length > 0 && <div className="kids"><Rows nodes={nodes} space={space} spaceId={space.id} /></div>}
+      {shown.length > 0 && <div className="kids"><Rows nodes={shown} space={space} spaceId={space.id} /></div>}
     </section>
   );
 }

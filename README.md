@@ -2,7 +2,7 @@
 
 An extension for Brave and Chrome. A named tab group saves itself as a bookmark folder:
 `Other Bookmarks/Projects/<Workspace>/<Project>`. Name a group `Work/Something` to start one, or `Work/Trips/Ferry` to put it in a folder.
-Folders exist in the plugin only: in the bookmarks that is one folder called `Trips/Ferry`. Drop a project on another to put it inside. Drag projects, or use Alt+↑ and Alt+↓,
+Folders exist in the plugin only: in the bookmarks that is one folder called `Trips/Ferry`. Click a project to open it, and click it again to save and close it. Drop a project on another to put it inside. Drag projects, or use Alt+↑ and Alt+↓,
 to order them, and workspaces the same way (by their heading, or their icon on the left). The order is that of the bookmark
 folders; Unsorted is always last.
 
@@ -39,3 +39,4 @@ include the checks that press the browser's own menu items; those need macOS Acc
 - `npm run test:unit`
 - `npm run test:browser` (put `BROWSER=chrome` in front for Chrome, `SLOW=2` on a busy machine). The `remote` suite plays another computer by editing bookmarks.
 - `npm run test:sync` links two empty Brave profiles through the real Brave Sync, with a temporary account that it deletes afterwards.
+- Workspace icons are from [Lucide](https://lucide.dev) (ISC licence). `build/icons.js` picks which ones are offered.

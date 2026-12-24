@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import { COLORS, isDrawn } from '../text.js';
-import { DRAWN, EMOJI, SpaceIcon } from './icons.jsx';
+import { Drawing, EMOJI, SpaceIcon, loadIcons } from './icons.jsx';
+import { PICKS, findIcons } from './picks.js';
 
 // The browser only offers these nine tab-group colours.
 export const HUE = {
@@ -13,6 +14,13 @@ export default function SpaceEditor({ space, count = 0, error, onSave, onCancel,
   const [color, setColor] = useState(space.color);
   const [icon, setIcon] = useState(space.icon);
   const [kind, setKind] = useState(space.icon && !isDrawn(space.icon) ? 'emoji' : 'icons');
+  const [set, setSet] = useState({});
+  const [query, setQuery] = useState('');
+  useEffect(() => { loadIcons().then(setSet, () => {}); }, []);
+  const found = query.trim() ? findIcons(set, query).slice(0, 150) : null;
+  const drawn = (names) => names.filter((n) => set[n]).map((n) => (
+    <button type="button" key={n} title={n.replaceAll('-', ' ')} aria-label={n} aria-pressed={icon === `icon:${n}`} onClick={() => toggle(`icon:${n}`)}><Drawing node={set[n][0]} size={18} /></button>
+  ));
   const toggle = (i) => setIcon(icon === i ? '' : i);
 
   return (
@@ -28,9 +36,11 @@ export default function SpaceEditor({ space, count = 0, error, onSave, onCancel,
         <button type="button" aria-pressed={kind === 'emoji'} onClick={() => setKind('emoji')}>Emoji</button>
         {icon && <button type="button" className="end" onClick={() => setIcon('')}>No icon</button>}
       </div>
+      {kind === 'icons' && <input className="other" type="search" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Search icons" placeholder={`Search ${Math.floor(Object.keys(set).length / 100) * 100 || ''} icons: house, money, travel…`}
+        onKeyDown={(e) => { if (e.key === 'Enter') e.preventDefault(); }} />}
       <div className="icons">
         {kind === 'icons'
-          ? Object.entries(DRAWN).map(([n, I]) => <button type="button" key={n} title={n} aria-label={n} aria-pressed={icon === `icon:${n}`} onClick={() => toggle(`icon:${n}`)}><I size={18} /></button>)
+          ? found ? (found.length ? drawn(found) : <p>No icon for that. Try another word.</p>) : Object.entries(PICKS).map(([theme, names]) => <Fragment key={theme}><h4>{theme}</h4>{drawn(names)}</Fragment>)
           : EMOJI.map((e) => <button type="button" key={e} aria-label={e} aria-pressed={icon === e} onClick={() => toggle(e)}>{e}</button>)}
       </div>
       {kind === 'emoji'
