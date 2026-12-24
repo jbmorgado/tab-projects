@@ -131,11 +131,12 @@ export async function note() {
   await storage.session.set({ logSeq: log.at(-1).seq });
 }
 
+/** What was known before a group ended. Take it at once: a later note() would already include the deletion. */
+export const baseline = async () => ({ ...(await storage.session.get('logSeq')), ...(await storage.local.get('groupNames')) });
+
 /** Ask a few times: the browser writes the record shortly after it closes the tabs. */
-export async function checkDeleted(title) {
-  const { logSeq } = await storage.session.get('logSeq');
+export async function checkDeleted(title, { logSeq, groupNames }) {
   if (logSeq == null) return false; // nothing to compare with, so keep the project
-  const { groupNames } = await storage.local.get('groupNames');
   for (const wait of [200, 600, 1500]) {
     await new Promise((r) => setTimeout(r, wait));
     const log = await readLog().catch(() => null);

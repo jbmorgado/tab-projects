@@ -6,7 +6,8 @@
   "scripts": {
     "build": "vite build",
     "test:unit": "node --test tests/*.test.mjs",
-    "test:browser": "tests/browser/run.sh"
+    "test:browser": "tests/browser/run.sh",
+    "test:sync": "tests/browser/two.sh"
   },
   "dependencies": {
     "lucide-react": "^1.96.0",

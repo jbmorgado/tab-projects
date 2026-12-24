@@ -2,7 +2,7 @@
 import { spawn } from 'node:child_process';
 const [bin, profile, ...exts] = process.argv.slice(2);
 const p = spawn(bin, [`--user-data-dir=${profile}`, `--remote-debugging-port=${process.env.PORT}`, '--remote-debugging-pipe', '--enable-unsafe-extension-debugging',
-  '--use-mock-keychain', '--no-first-run', '--no-default-browser-check', '--disable-sync', '--window-size=1100,750'], { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] });
+  '--use-mock-keychain', '--no-first-run', '--no-default-browser-check', ...(process.env.SYNC ? ['--restore-last-session'] : ['--disable-sync']), '--window-size=1100,750'], { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] });
 process.on('SIGTERM', () => p.kill());
 p.on('exit', () => process.exit());
 let buf = '', n = 0;

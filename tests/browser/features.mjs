@@ -124,9 +124,5 @@ const words = await page(`chrome.storage.local.get(null).then(o=>Object.fromEntr
 await reload(); await type('.find input', 'reading made-up'); ck('search finds words inside a page', /In the text of/.test(await text()) && /Reading/.test(await text()), [await text(), words]);
 const id = (await project('Reading')).id; await cmd('remove', { id }); await sleep(500);
 const left = await page(`chrome.storage.local.get(null).then(o=>Object.keys(o).filter(k=>k.includes('/words/')))`); ck('deleting a project forgets its page words', left.length === 0, left);
-// Same folder name under a new id, as when Chrome moves bookmarks into an account.
-const before = await space('AI');
-await L.h(async (id) => { const [o] = await chrome.bookmarks.get(id); await chrome.bookmarks.removeTree(id); await chrome.bookmarks.create({ parentId: o.parentId, title: o.title }); }, before.id);
-const after = await space('AI'); ck('workspace colour and icon survive a new folder id', after.id !== before.id && after.color === 'cyan' && after.icon === '🤖', [before, after]);
 await L.c.send('Target.closeTarget', { targetId: pop.targetId });
 console.log(bad ? `${bad} FAILED` : 'ALL PASSED'); L.c.close(); process.exitCode = bad ? 1 : 0;

@@ -2,7 +2,7 @@
 // carries the bookmarks to other computers, and their changes come back to the open groups from there (see merge.js).
 import { COLORS, STYLE_TITLE, UNSORTED, fold, groupTitle, isStyle, keywords, parseTitle, pickOther, readStyle, styleUrl, wordsKey } from './text.js';
 import { plan } from './merge.js';
-import { allowed, checkDeleted, note } from './savedGroups.js';
+import { allowed, baseline, checkDeleted, note } from './savedGroups.js';
 
 const ROOT = 'Projects';
 const TRASH = '_Removed';
@@ -556,6 +556,7 @@ tabGroups.onUpdated.addListener((g) => soon(g.id));
 // browser's saved-group record decides (see savedGroups.js). Whenever that isn't clear, the project is kept and the
 // popup offers "Delete instead".
 tabGroups.onRemoved.addListener((g) => {
+  const before = baseline();
   const unsaved = g.id in timers;
   const last = live[g.id];
   clearTimeout(timers[g.id]);
@@ -580,7 +581,7 @@ tabGroups.onRemoved.addListener((g) => {
     await storage.session.set({ links: now, closed: { id, at: Date.now() } });
     return id;
   }).then(async (id) => {
-    if (!id || !(await checkDeleted(g.title))) return;
+    if (!id || !(await checkDeleted(g.title, await before))) return;
     const ids = last ? [...(await last).keys()] : [];
     const alive = await Promise.all(ids.map((t) => tabs.get(t).catch(() => null)));
     if (alive.some(Boolean)) return; // ungrouped, not deleted
