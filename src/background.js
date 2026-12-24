@@ -202,6 +202,7 @@ async function linkGroup(g, list) {
   const taken = Object.entries(l).filter(([k]) => +k !== g.id).map(([, f]) => f);
   let id = l[g.id];
   let rec = null;
+  const adopted = !id;
   if (id) rec = await read('local', RECORD + id);
   else {
     // After a restart: by the title it had, because another computer may have renamed the project since.
@@ -235,7 +236,7 @@ async function linkGroup(g, list) {
     node = twin || (await bookmarks.create({ parentId: target.id, title: await freeName(target.id, parsed.name) }));
     rec = twin && !id ? await read('local', RECORD + twin.id) : null;
     if (!sameTabs(rec, list)) rec = null; // a new group that happens to have a stored project's name: keep both sets
-  } else if (rec ? rec.title !== g.title : !spaceOf(node.parentId)) { // renamed or moved here
+  } else if (!spaceOf(node.parentId) || (rec && rec.title !== g.title)) { // renamed or moved here, or its folder was misplaced
     const target = spaces.find((s) => s.name === parsed.space) || (await ensureSpace(parsed.space));
     if (node.title !== parsed.name || node.parentId !== target.id) {
       const title = await freeName(target.id, parsed.name, node.id);
@@ -250,7 +251,7 @@ async function linkGroup(g, list) {
   }
   const space = (await listSpaces()).find((s) => s.id === node.parentId);
   await restyle(g, space, node.title);
-  return { id: node.id, name: node.title, space: space.name, title: groupTitle(space, node.title), rec, pages: await pagesOf(node.id) };
+  return { id: node.id, name: node.title, space: space.name, title: groupTitle(space, node.title), rec, adopted, pages: await pagesOf(node.id) };
 }
 
 async function toTrash(ids, copies) {
@@ -300,13 +301,13 @@ async function going(tabId, from, to) {
 }
 
 /** Bring a project's tabs and links together. Without a group (it just closed) only the links are updated. */
-async function reconcile({ id, title, rec, list, pages, group }) {
+async function reconcile({ id, title, rec, list, pages, group, adopted }) {
   const pairs = await read('session', 'pairs');
   const known = list.some((t) => pairs[t.id]);
   const byId = new Map(list.map((t) => [t.id, t]));
   const p = plan({
     tabs: list.map((t) => ({ id: t.id, url: t.url, title: t.title, busy: t.active })),
-    marks: pages, base: rec?.items || null, pairs: known ? pairs : null, now: Date.now(),
+    marks: pages, base: rec?.items || null, pairs: known ? pairs : null, now: Date.now(), offline: !navigator.onLine, adopted,
   });
   if (!p.items) return p; // the folder is being emptied by another computer
   const titleOf = (t) => (t.status === 'loading' ? '' : t.title) || t.url;
@@ -356,7 +357,7 @@ async function reconcile({ id, title, rec, list, pages, group }) {
   }
   items.sort((a, b) => order.indexOf(a.b) - order.indexOf(b.b));
   await storage.session.set({ pairs });
-  const next = { title: title || rec?.title, items: items.filter((i) => i.b).map(({ b, u, shown, at }) => ({ b, u, shown, at })) };
+  const next = { title: title || rec?.title, items: items.filter((i) => i.b).map(({ b, u, shown, at, off }) => ({ b, u, shown, at, off })) };
   if (JSON.stringify(next) !== JSON.stringify(rec)) await storage.local.set({ [RECORD + id]: next });
   return p;
 }
@@ -365,8 +366,9 @@ async function reconcile({ id, title, rec, list, pages, group }) {
 async function arrange(groupId, order, items) {
   const place = new Map(items.map((i) => [i.tab, order.indexOf(i.b)]));
   const now = await tabs.query({ groupId });
-  if (now.some((t) => !(place.get(t.id) >= 0))) return; // it holds pages that can't be saved, or one about to close
-  const want = [...now].sort((a, b) => place.get(a.id) - place.get(b.id));
+  // Pages that can't be saved, or are about to close, keep their position; the others are sorted around them.
+  const sorted = now.filter((t) => place.get(t.id) >= 0).sort((a, b) => place.get(a.id) - place.get(b.id));
+  const want = now.map((t) => (place.get(t.id) >= 0 ? sorted.shift() : t));
   if (want.every((t, i) => t.id === now[i].id)) return;
   for (let i = 0; i < want.length; i++) await tabs.move(want[i].id, { index: now[0].index + i });
   await tabs.group({ groupId, tabIds: want.map((t) => t.id) });
@@ -405,7 +407,7 @@ async function sync(groupId) {
   }
   const pages = await pagesOf(project.id);
   synced[groupId] = state() + marksState([{ title: project.name, parentId: node?.[0]?.parentId }], pages);
-  live[groupId] = Promise.resolve(new Map(list.map((t) => [t.id, t])));
+  live[groupId] = Promise.resolve(new Map(list.filter((t) => !p.close.includes(t.id)).map((t) => [t.id, t])));
   // Not awaited, so they don't hold up the next save.
   backUp(project, pages.map(({ id, url, title }) => ({ b: id, url, title }))).catch(() => {});
   noteSoon();
@@ -464,6 +466,7 @@ async function backUp({ id, name, space }, list) {
   if (!list.length) return;
   const old = await read('local', BACKUP + id);
   if (old.name === name && old.space === space && JSON.stringify(old.list) === JSON.stringify(list)) return;
+  if (!(await bookmarks.get(id).catch(() => null))) return; // deleted meanwhile: a backup would bring it back
   await storage.local.set({ [BACKUP + id]: { space, name, list, at: Date.now() } });
 }
 const backups = async () => Object.entries(await storage.local.get(null)).filter(([k]) => k.startsWith(BACKUP));
@@ -512,9 +515,16 @@ async function mergeTwins(parentId, only) {
 }
 async function tidy() {
   const top = await root();
+  await mergeTwins((await archiveRoot()).id);
   await mergeTwins(top.parentId, ROOT);
   await mergeTwins(top.id);
   for (const s of [...(await listSpaces()), ...(await subfolders((await archiveRoot()).id))]) await mergeTwins(s.id);
+  // What was remembered about folders that no longer exist, unless an open group still has to react to that.
+  const linked = Object.values(await links());
+  for (const k of Object.keys(await storage.local.get(null))) {
+    const id = k.startsWith(RECORD) && k.slice(RECORD.length);
+    if (id && !linked.includes(id) && !(await bookmarks.get(id).catch(() => null))) await storage.local.remove(k);
+  }
 }
 
 let noteTimer;
@@ -542,11 +552,11 @@ tabs.onActivated.addListener(async ({ tabId }) => {
   // The tab that was being looked at may have been waiting to catch up, or a followed page is now the user's.
   const { waiting = {}, nav: n = {} } = await storage.session.get(['waiting', 'nav']);
   Object.keys(waiting).forEach((g) => soon(+g));
-  for (const id of Object.keys(n)) tabs.get(+id).then((t) => t.active && soon(t.groupId), async () => {
+  for (const id of Object.keys(n)) tabs.get(+id).then((t) => t.active && soon(t.groupId), () => serial(async () => {
     const now = await nav();
     delete now[id];
     await storage.session.set({ nav: now });
-  });
+  }));
 });
 tabs.onMoved.addListener((id) => tabs.get(id).then(touch).catch(() => {}));
 tabs.onRemoved.addListener((id, info) => {

@@ -109,6 +109,22 @@ await L.h(async () => { const r = (await chrome.bookmarks.search({ title: '_Arch
 v = await until(() => group('Twin'), (v) => !v);
 ck('archived elsewhere: its group closes, links intact', !v && (await links('Twin')).length === 3, [v, await links('Twin')]);
 
+// A stored project of three, then a new group of just one of its pages under the same name.
+await L.mk('Work/Trio', 'blue', S('q/1 q/2 q/3'));
+await until(() => links('Trio'), (v) => v?.length === 3);
+await sleep(2500);
+await L.h(async () => { const g = (await chrome.tabGroups.query({})).find((g) => g.title.endsWith('Trio')); await chrome.tabs.remove((await chrome.tabs.query({ groupId: g.id })).map((t) => t.id)); });
+await sleep(3500);
+await L.mk('Work/Trio', 'blue', ['q/2']);
+await until(() => tabsOf('Trio'), (v) => v?.length === 3);
+await sleep(3000);
+ck('regrouping one page of a stored project does not empty it', eq(await links('Trio'), S('q/1 q/2 q/3')) && eq(await tabsOf('Trio'), S('q/1 q/2 q/3')), [await links('Trio'), await tabsOf('Trio')]);
+await L.h(async () => { const g = (await chrome.tabGroups.query({})).find((g) => g.title.endsWith('Trio')); const t = await chrome.tabs.create({ url: 'chrome://version', active: false }); await chrome.tabs.group({ groupId: g.id, tabIds: t.id }); });
+await sleep(2000);
+await bm('move', await mark('Trio', 'q/3'), { parentId: await folder('Trio'), index: 0 });
+await sleep(6000);
+ck('reordered elsewhere while the group holds an unsaveable page: not undone', eq(await links('Trio'), S('q/3 q/1 q/2')) && eq((await tabsOf('Trio')).filter((x) => x.startsWith('q/')), S('q/3 q/1 q/2')), [await links('Trio'), await tabsOf('Trio')]);
+
 const last = (await links('Relay two')).length;
 await L.h(async () => { const f = (await chrome.bookmarks.search({ title: 'Relay two' })).find((b) => !b.url); for (const b of await chrome.bookmarks.getChildren(f.id)) await chrome.bookmarks.remove(b.id); await new Promise((r) => setTimeout(r, 1500)); await chrome.bookmarks.remove(f.id); });
 v = await until(() => group('Relay two'), (v) => !v);

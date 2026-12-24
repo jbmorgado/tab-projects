@@ -70,10 +70,20 @@ test('a change made here that sync later replaces is kept as a copy', () => {
   const b = [{ b: 'x', u: 'MINE', at: 1000 }];
   const go = (now) => run([T(1, 'MINE')], [M('x', 'THEIRS')], { base: b, now });
   assert.deepEqual([go(2000).keepCopy[0].url, go(2000).navigate[0].url], ['MINE', 'THEIRS']);
-  assert.equal(go(1000 + 2 * 864e5).keepCopy.length, 0);
+  assert.equal(go(1000 + 6e5).keepCopy.length, 0); // long since synced: the other computer simply browsed on
+  b[0].off = true; // changed without a connection, so it may not have been synced for hours
+  assert.equal(go(1000 + 6e5).keepCopy[0].url, 'MINE');
+  assert.equal(run([T(1, 'X2')], [M('x', 'X')], { base: [{ b: 'x', u: 'X' }], now: 5, offline: true }).items[0].off, true);
   assert.equal(run([T(1, 'X2'), T(2, 'Y')], [M('x', 'X'), M('y', 'Y')], { now: 5 }).items[0].at, 5);
 });
 test('emptied elsewhere closes nothing: the folder itself is about to go', () => {
   const p = run([T(1, 'X'), T(2, 'Y')], []);
   assert.deepEqual([p.close, p.create, p.waiting], [[], [], true]);
+});
+test('a new group with a stored project\'s name adds to it and removes nothing', () => {
+  const p = run([T(9, 'X')], [M('x', 'X'), M('y', 'Y')], { pairs: null, adopted: true });
+  assert.deepEqual([p.trash, p.open.map((m) => m.id)], [[], ['y']]);
+});
+test('…but what another computer removed meanwhile still closes', () => {
+  assert.deepEqual(run([T(8, 'X'), T(9, 'Y')], [M('x', 'X')], { pairs: null, adopted: true }).close, [9]);
 });

@@ -2,16 +2,18 @@
 // another computer edits the project; the user changes the tabs. `base` is what both last agreed on, so it is clear
 // which side moved. A computer with old tabs has not moved, and therefore never overwrites newer bookmarks.
 
-const KEEP = 864e5; // a day
+const KEEP = 3e5; // 5 minutes: well over the time sync takes to deliver a change
 
 /**
  * tabs:  [{id, url, busy}] in order; busy = the user is looking at it, so it must not change now
  * marks: [{id, url, title}] in order
  * base:  [{b, u, shown, at}] or null; b = bookmark id, u = agreed address, shown = where that address redirected to
- *        here, at = when this computer last changed it
+ *        here, at = when this computer last changed it, off = it had no connection then
  * pairs: {tabId: bookmarkId} from this browser session, or null after a restart
+ * adopted: the group was only just matched to this folder, so a missing tab doesn't mean the user closed it
  */
-export function plan({ tabs, marks, base, pairs, now = 0 }) {
+export function plan({ tabs, marks, base, pairs, now = 0, offline = false, adopted = false }) {
+  const mine = { at: now, ...(offline && { off: true }) };
   const out = { create: [], update: [], keepCopy: [], trash: [], navigate: [], open: [], close: [], items: [], waiting: false };
   // Another computer deleting a project empties its folder first. Closing the tabs is decided once the folder is gone.
   if (base?.length && !marks.length) return { ...out, waiting: true, items: null, order: [] };
@@ -53,7 +55,7 @@ export function plan({ tabs, marks, base, pairs, now = 0 }) {
     const b = paired.get(t.id);
     const m = mark.get(b);
     const x = agreed.get(b) || (m && { b, u: m.url });
-    const add = () => { out.create.push(t); out.items.push({ tab: t.id, u: t.url, at: now }); };
+    const add = () => { out.create.push(t); out.items.push({ tab: t.id, u: t.url, ...mine }); };
     if (!b) { add(); continue; }
     const tabMoved = t.url !== x.u && t.url !== x.shown;
     if (!m) { // removed on another computer
@@ -66,7 +68,7 @@ export function plan({ tabs, marks, base, pairs, now = 0 }) {
     if (tabMoved && m.url !== t.url) {
       if (markMoved) out.keepCopy.push(m); // both changed it: this one wins, the other stays recoverable
       out.update.push({ b, tab: t });
-      out.items.push({ tab: t.id, b, u: t.url, at: now });
+      out.items.push({ tab: t.id, b, u: t.url, ...mine });
     } else if (tabMoved || !markMoved) {
       out.items.push(tabMoved ? { tab: t.id, b, u: t.url } : { tab: t.id, ...x });
     } else if (t.busy) {
@@ -74,14 +76,14 @@ export function plan({ tabs, marks, base, pairs, now = 0 }) {
       out.items.push({ tab: t.id, ...x });
     } else {
       // Edited on two computers at nearly the same time: sync kept the other one, so keep a copy of ours.
-      if (x.at && now - x.at < KEEP) out.keepCopy.push({ url: x.u, title: t.title });
+      if (x.off || (x.at && now - x.at < KEEP)) out.keepCopy.push({ url: x.u, title: t.title });
       if (m.url !== t.url) out.navigate.push({ tab: t.id, url: m.url });
       out.items.push({ tab: t.id, b, u: m.url });
     }
   }
   for (const m of marks) {
     if (used.has(m.id)) continue;
-    if (agreed.has(m.id)) out.trash.push(m.id); // its tab was closed here
+    if (agreed.has(m.id) && !adopted) out.trash.push(m.id); // its tab was closed here
     else out.open.push(m); // added on another computer
   }
 
