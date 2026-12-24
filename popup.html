@@ -1,5 +1,7 @@
 <!doctype html>
 <html lang="en">
-  <head><meta charset="utf-8" /><title>Projects</title></head>
-  <body><div id="root"></div><script type="module" src="/src/popup/main.jsx"></script></body>
+  <head><meta charset="utf-8" /><title>Projects</title><link rel="stylesheet" href="/src/popup/popup.css" /></head>
+  <!-- Shown at once, until the app takes over (see boot.js). -->
+  <body><div id="root"><div class="popup"><nav></nav><div class="body"><label class="find"><input autofocus aria-label="Search projects, tabs and pages" /></label></div></div></div>
+    <script type="module" src="/src/popup/boot.js"></script></body>
 </html>

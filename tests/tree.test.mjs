@@ -1,0 +1,46 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { applied, drop, renamed, tree } from '../src/tree.js';
+import { groupTitle, parseTitle } from '../src/text.js';
+
+const P = (...names) => names.map((name) => ({ id: name.toLowerCase(), name, spaceId: 'w', space: 'Work' }));
+const show = (nodes) => nodes.map((n) => (n.kids.length ? [n.name + (n.project ? '*' : ''), show(n.kids)] : n.name));
+const at = (ps, path) => { let hit; const walk = (ns) => ns.forEach((n) => { if (n.path === path) hit = n; walk(n.kids); }); walk(tree(ps)); return hit; };
+const after = (ps, from, to) => show(tree(applied(ps, drop(ps, { spaceId: 'w', node: at(ps, from) }, { spaceId: 'w', ...to })).filter((p) => p.spaceId === 'w')));
+
+test('names with a slash become folders, in the order of their first project', () => {
+  assert.deepEqual(show(tree(P('B/two', 'A', 'B/one', 'C/x/y'))), [['B', ['two', 'one']], 'A', ['C', [['x', ['y']]]]]);
+  assert.deepEqual(show(tree(P('B/one', 'B'))), [['B*', ['one']]]);
+  assert.deepEqual(show(tree(P('B / one', 'B/one', '/'))), [['B', ['one', 'one']], '/']); // none may disappear
+});
+test('dropping before, after and into', () => {
+  const ps = P('A', 'F/x', 'F/y', 'B');
+  assert.deepEqual(after(ps, 'B', { path: 'A', where: 'before' }), ['B', 'A', ['F', ['x', 'y']]]);
+  assert.deepEqual(after(ps, 'A', { path: 'F', where: 'after' }), [['F', ['x', 'y']], 'A', 'B']);
+  assert.deepEqual(after(ps, 'A', { path: 'F/x', where: 'after' }), [['F', ['x', 'A', 'y']], 'B']);
+  assert.deepEqual(after(ps, 'A', { path: 'F', where: 'into' }), [['F', ['x', 'y', 'A']], 'B']);
+  assert.deepEqual(after(ps, 'F', { path: 'B', where: 'after' }), ['A', 'B', ['F', ['x', 'y']]]);
+  assert.deepEqual(after(ps, 'F/x', { path: 'F', where: 'before' }), ['A', 'x', ['F', ['y']], 'B']);
+});
+test('the only project of a folder can be pulled out, and nothing goes into itself', () => {
+  const ps = P('F/x', 'B');
+  assert.deepEqual(after(ps, 'F/x', { path: 'F', where: 'after' }), ['x', 'B']);
+  assert.equal(drop(ps, { spaceId: 'w', node: at(ps, 'F') }, { spaceId: 'w', path: 'F/x', where: 'after' }), null);
+  assert.equal(drop(ps, { spaceId: 'w', node: at(ps, 'B') }, { spaceId: 'w', path: 'B', where: 'before' }), null);
+});
+test('scattered folders keep their visible order', () => {
+  assert.deepEqual(after(P('F/a', 'X', 'F/b', 'M'), 'M', { path: 'F', where: 'after' }), [['F', ['a', 'b']], 'M', 'X']);
+});
+test('moving to another workspace takes a whole folder along', () => {
+  const ps = [...P('F/x', 'F/y'), { id: 'h', name: 'H', spaceId: 'h', space: 'Home' }];
+  const m = drop(ps, { spaceId: 'w', node: at(ps, 'F') }, { spaceId: 'h', path: '', where: 'into' });
+  assert.deepEqual(m, { spaceId: 'h', before: null, items: [{ id: 'f/x', name: 'F/x' }, { id: 'f/y', name: 'F/y' }] });
+});
+test('renaming a folder renames everything in it', () => {
+  const ps = P('F', 'F/x', 'F / y');
+  assert.deepEqual(renamed(tree(ps)[0], 'G/H').map((i) => i.name), ['G/H', 'G/H/x', 'G/H/y']);
+});
+test('a nested name in Unsorted is not taken for a workspace', () => {
+  const t = groupTitle({ name: 'Unsorted', icon: '' }, 'Trip/ferry');
+  assert.deepEqual(parseTitle(t, [{ name: 'Unsorted', icon: '' }]), { space: 'Unsorted', name: 'Trip/ferry' });
+});

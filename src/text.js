@@ -38,7 +38,8 @@ export function parseTitle(title, spaces = []) {
 export const isDrawn = (icon) => /^icon:/.test(icon || '');
 
 export const groupTitle = (space, name) =>
-  space.name === UNSORTED ? name : `${space.icon && !isDrawn(space.icon) ? space.icon + ' ' : ''}${space.name} · ${name}`;
+  space.name === UNSORTED ? (/[/·]/.test(name) ? `${UNSORTED} · ${name}` : name) : // or its first part would read as a workspace
+    `${space.icon && !isDrawn(space.icon) ? space.icon + ' ' : ''}${space.name} · ${name}`;
 
 /** Which projects match, and through which page. Names and titles win over page text. */
 export function search(projects, query, words) {

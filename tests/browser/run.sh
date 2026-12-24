@@ -12,7 +12,7 @@ curl -s -m 2 http://127.0.0.1:$PORT/json/version >/dev/null && { echo "Port $POR
 swiftc -O tests/browser/ax.swift -o $AX 2>/dev/null
 curl -s -m 2 http://127.0.0.1:8799/ >/dev/null || { node tests/browser/server.mjs & S=$!; }
 if [[ $# -eq 0 ]]; then
-  set -- remote away removed features regression pickup
+  set -- remote away removed order clicks features regression pickup
   [[ $BROWSER == chrome ]] || set -- $@ restart # needs a start-up switch that Chrome ignores
 fi
 for t in "$@"; do

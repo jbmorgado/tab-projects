@@ -1,0 +1,65 @@
+// Folders inside a workspace come from the project names: "Trip/ferry" is the project "ferry" in the folder "Trip".
+// The order is that of the bookmark folders, so browser sync carries both.
+const parts = (name) => name.split('/').map((s) => s.trim()).filter(Boolean);
+export const tidyName = (name) => parts(name).join('/');
+
+/** Projects of one workspace, in order -> [{path, name, project or null, kids}]. */
+export function tree(projects) {
+  const top = { path: '', kids: [] };
+  for (const project of projects) {
+    let node = top;
+    let parent;
+    for (const name of parts(project.name).length ? parts(project.name) : [project.name]) {
+      const path = node.path ? `${node.path}/${name}` : name;
+      parent = node;
+      node = parent.kids.find((k) => k.path === path);
+      if (!node) parent.kids.push((node = { path, name, project: null, kids: [] }));
+    }
+    if (node.project) parent.kids.push({ ...node, project, kids: [] }); // "a/b" and "a / b"
+    else node.project = project;
+  }
+  return top.kids;
+}
+
+/** Every project in a node, itself first. */
+export const inside = (node) => [...(node.project ? [node.project] : []), ...node.kids.flatMap(inside)];
+
+/** New names for everything in a node when it is called `path` from now on. */
+export const renamed = (node, path) =>
+  inside(node).map((p) => ({ id: p.id, name: tidyName(path) + tidyName(p.name).slice(node.path.length) }));
+
+/**
+ * What dropping a node does: {spaceId, before, items: [{id, name}]}, or null if it can't go there.
+ * target: {spaceId, path, where: 'before' | 'after' | 'into'}; an empty path is the workspace itself.
+ * The items end up in front of the project `before`, or last when that is null.
+ */
+export function drop(projects, dragged, target) {
+  const { node } = dragged;
+  if (dragged.spaceId === target.spaceId && `${target.path}/`.startsWith(`${node.path}/`)) return null;
+  const all = projects.filter((p) => p.spaceId === target.spaceId);
+  const moving = new Set(inside(node).map((p) => p.id));
+  const folder = target.where === 'into' ? target.path : target.path.split('/').slice(0, -1).join('/');
+  let before = null;
+  if (target.where !== 'into') {
+    let siblings = tree(all);
+    for (const name of parts(folder)) siblings = siblings.find((n) => n.name === name)?.kids || [];
+    const i = siblings.findIndex((n) => n.path === target.path);
+    // A folder stands where its first project is. Scattered ones can be listed in another order than they are stored.
+    for (const n of siblings.slice(target.where === 'before' ? i : i + 1)) {
+      const ids = new Set(inside(n).map((p) => p.id));
+      before = all.find((p) => ids.has(p.id) && !moving.has(p.id))?.id ?? null;
+      if (before) break;
+    }
+  }
+  return { spaceId: target.spaceId, before, items: renamed(node, folder ? `${folder}/${node.name}` : node.name) };
+}
+
+/** The same change made to the list being shown, so it doesn't have to wait for the bookmarks. */
+export function applied(projects, { spaceId, before, items }) {
+  const rest = projects.filter((p) => !items.some((i) => i.id === p.id));
+  const space = projects.find((p) => p.spaceId === spaceId)?.space;
+  const moved = items.map(({ id, name }) => { const p = projects.find((x) => x.id === id); return { ...p, name, spaceId, space: space ?? p.space }; });
+  const at = rest.findIndex((p) => p.id === before);
+  rest.splice(at < 0 ? rest.length : at, 0, ...moved);
+  return rest;
+}

@@ -2,11 +2,11 @@
 // carries the bookmarks to other computers, and their changes come back to the open groups from there (see merge.js).
 import { COLORS, STYLE_TITLE, UNSORTED, fold, groupTitle, isStyle, keywords, parseTitle, pickOther, readStyle, styleUrl, wordsKey } from './text.js';
 import { plan } from './merge.js';
-import { allowed, baseline, checkDeleted, note } from './savedGroups.js';
+import { ARCHIVE, TRASH, readList } from './list.js';
+import { tidyName } from './tree.js';
+import { baseline, checkDeleted, note } from './savedGroups.js';
 
 const ROOT = 'Projects';
-const TRASH = '_Removed';
-const ARCHIVE = '_Archive'; // holds <Workspace>/<Project>, like the root
 const WAIT = 1000;
 const DAY = 864e5;
 
@@ -667,29 +667,7 @@ async function pruneWords() {
 
 // ---- Commands from the popup ----
 
-async function list() {
-  const l = await links();
-  const spaces = await listSpaces();
-  const projects = [];
-  const archived = await subfolders((await archiveRoot()).id);
-  for (const s of [...spaces, ...archived])
-    for (const p of await subfolders(s.id))
-      projects.push({
-        id: p.id, spaceId: s.id, space: s.name || s.title, archived: archived.includes(s),
-        name: p.title, groupId: openGroupOf(l, p.id),
-        pages: (await pagesOf(p.id)).map(({ title, url }) => ({ title, url })),
-      });
-  const trash = (await subfolders((await root()).id)).find((f) => f.title === TRASH);
-  const removed = trash ? (await pagesOf(trash.id)).slice(0, 50).map(({ title, url }) => ({ title, url })) : [];
-  const { closed } = await storage.session.get('closed');
-  const { deleted = [] } = await storage.local.get('deleted');
-  return {
-    spaces, projects, removed, fileAccess: await allowed(),
-    // Only the most recent of the two is offered.
-    closed: closed && Date.now() - closed.at < 120000 && !(deleted[0]?.at > closed.at) ? closed.id : null,
-    undo: deleted[0] && Date.now() - deleted[0].at < 600000 ? deleted[0].name : null,
-  };
-}
+const list = async () => readList((await root()).id);
 
 async function open({ id, url }) {
   await restore({ id }); // opening an archived project makes it a normal one again
@@ -784,20 +762,33 @@ async function undo() {
   await storage.local.set({ deleted: rest });
 }
 
-async function editProject({ id, name, spaceId }) {
-  name = name.trim();
-  if (!name) throw new Error('Give the project a name.');
-  const { project, archived } = await locate(id);
-  if (archived) return;
-  const parentId = spaceId || project.parentId;
-  await storage.local.remove(BACKUP + id);
-  await bookmarks.update(id, { title: await freeName(parentId, name, id) });
-  if (parentId !== project.parentId) await bookmarks.move(id, { parentId });
-  const g = openGroupOf(await links(), id);
-  if (g != null) await dress(g, id);
+/**
+ * Rename projects and/or put them somewhere else: in front of the project `before`, or last when that is null. Without
+ * `before` they keep their position. A name with a slash shows as a folder.
+ */
+async function place({ items, spaceId, before }) {
+  for (const { id, name } of items) {
+    const title = tidyName(name);
+    if (!title) throw new Error('Give the project a name.');
+    const { project, archived } = await locate(id);
+    if (archived) return;
+    const parentId = spaceId || project.parentId;
+    await storage.local.remove(BACKUP + id);
+    const free = await freeName(parentId, title, id);
+    if (free !== project.title) await bookmarks.update(id, { title: free });
+    if (before !== undefined || parentId !== project.parentId) {
+      const kids = await bookmarks.getChildren(parentId);
+      const at = before ? kids.findIndex((b) => b.id === before) : -1;
+      await bookmarks.move(id, { parentId, index: at < 0 ? kids.length : at });
+    }
+    const g = openGroupOf(await links(), id);
+    if (g != null) await dress(g, id);
+  }
 }
+const editProject = ({ id, name, spaceId }) => place({ items: [{ id, name }], spaceId });
 
-const commands = { list: () => {}, open, store, archive, restore, remove, undo, editProject, saveSpace, removeSpace: ({ id }) => removeSpace(id) };
+// Opening the popup also looks for groups that were missed, instead of leaving them to the next minute's check.
+const commands = { list: () => { recheckAll(); }, open, store, archive, restore, remove, undo, editProject, place, saveSpace, removeSpace: ({ id }) => removeSpace(id) };
 chrome.runtime.onMessage.addListener((m, _, reply) => {
   serial(async () => {
     await commands[m.cmd](m.args || {});
@@ -822,6 +813,10 @@ function startSoon(delay = 500) {
 chrome.runtime.onStartup.addListener(() => startSoon());
 // "install" with backups present means a crash also lost the browser's note that this extension was installed.
 chrome.runtime.onInstalled.addListener(({ reason }) => { reloaded = reason !== 'install'; startSoon(); });
+
+// Stay awake: starting the extension's process again made the popup open several times slower, and the check below woke
+// it every minute anyway. Any browser call counts as activity.
+globalThis.awake = setInterval(() => chrome.runtime.getPlatformInfo(), 20000);
 
 // A safety net under the change events: look at every open project once a minute.
 chrome.alarms.create('save', { periodInMinutes: 1 });

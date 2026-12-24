@@ -20,6 +20,6 @@ const report = (n, a) => { a.sort((x, y) => x - y); const ok = a.at(-1) < 30000;
 const awake = []; for (let i = 0; i < N; i++) awake.push(await one(i, 1 + (i % 3)));
 let ok = report('new groups are saved', awake);
 const asleep = [];
-for (let i = 0; i < +(process.env.ASLEEP || 3); i++) { for (let k = 0; k < 20 && (await L.swAlive()); k++) await sleep(3000); asleep.push(await one(100 + i, 2)); }
+for (let i = 0; i < +(process.env.ASLEEP || 3); i++) { await L.letSleep(); for (let k = 0; k < 20 && (await L.swAlive()); k++) await sleep(3000); asleep.push(await one(100 + i, 2)); }
 ok = report('…also when the extension was asleep', asleep) && ok;
 console.log(ok ? 'ALL PASSED' : 'FAILED'); L.c.close(); process.exitCode = ok ? 0 : 1;

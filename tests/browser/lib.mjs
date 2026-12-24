@@ -22,6 +22,8 @@ export async function start(){const c=await connect();const L={c};
  // Without a window the browser never reports sound, so say it for one page.
  L.sounding=async url=>{const r=await c.send('Runtime.evaluate',{expression:`{const q=chrome.tabs.query.bind(chrome.tabs);chrome.tabs.query=async x=>(await q(x)).map(t=>t.url==='${url}'?{...t,audible:true}:t);chrome.tabs.query({url:'${url}'}).then(t=>t[0].audible)}`,awaitPromise:true,returnByValue:true},L.sw);
   if(r.result.value!==true)throw new Error('could not pretend')};
+ // The extension keeps itself awake. Stop that, to see what happens when the browser puts it to sleep all the same.
+ L.letSleep=async()=>{const w=(await targets(c)).find(t=>t.type==='service_worker'&&t.url.includes(L.tgm));if(w)await evalIn(c,w.targetId,'clearInterval(awake)')};
  L.swAlive=async()=>(await targets(c)).some(t=>t.type==='service_worker'&&t.url.includes(L.tgm));
  return L}
 export const show=(l,x)=>console.log('\n## '+l+'\n'+JSON.stringify(x,null,1).replace(/\n\s{2,}/g,' ').replace(/\n \]/g,' ]'));

@@ -1,5 +1,5 @@
 import { createRoot } from 'react-dom/client';
 import App from './App.jsx';
-import './popup.css';
 
-createRoot(document.getElementById('root')).render(<App />);
+const typed = document.querySelector('.find input')?.value || ''; // whatever was typed before the app was there
+createRoot(document.getElementById('root')).render(<App typed={typed} />);

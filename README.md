@@ -1,7 +1,9 @@
 # Tab Projects
 
 An extension for Brave and Chrome. A named tab group saves itself as a bookmark folder:
-`Other Bookmarks/Projects/<Workspace>/<Project>`. Name a group `Work/Something` to start one.
+`Other Bookmarks/Projects/<Workspace>/<Project>`. Name a group `Work/Something` to start one, or `Work/Trips/Ferry` to put it in a folder.
+Folders exist in the plugin only: in the bookmarks that is one folder called `Trips/Ferry`. Drag projects, or use Alt+↑ and Alt+↓,
+to order them; the order is that of the bookmark folders.
 
 - Build: `npm install && npm run build`, then load `dist/` at `brave://extensions` or `chrome://extensions` (Developer mode, Load unpacked).
 - Keep Developer mode on: the browser disables unpacked extensions, shortcut included, when it is off.
