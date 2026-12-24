@@ -301,13 +301,35 @@ async function going(tabId, from, to) {
   await storage.session.set({ nav: n });
 }
 
+// The tab in front counts as being looked at only while someone is there. Otherwise a computer left on overnight would
+// still show yesterday's page in the morning. A page with something typed into it is never touched.
+const AWAY = 300; // seconds
+async function lookedAt(t) {
+  if (!t.active) return false;
+  if ((await chrome.idle.queryState(AWAY)) === 'active') return true;
+  try {
+    const [{ result }] = await chrome.scripting.executeScript({
+      target: { tabId: t.id },
+      func: () => !!document.querySelector('[contenteditable=""],[contenteditable="true"]')
+        || [...document.querySelectorAll('input,textarea')].some((e) => (/^(checkbox|radio)$/.test(e.type) ? e.checked !== e.defaultChecked : e.type !== 'hidden' && e.value !== e.defaultValue)),
+    });
+    return result;
+  } catch { return true; } // can't tell, so leave it alone
+}
+chrome.idle.setDetectionInterval(AWAY);
+chrome.idle.onStateChanged.addListener(async (state) => {
+  if (state !== 'active') for (const g of Object.keys(await read('session', 'waiting'))) { delete synced[g]; soon(+g); } // nothing else changed, so ask for a fresh look
+});
+
 /** Bring a project's tabs and links together. Without a group (it just closed) only the links are updated. */
 async function reconcile({ id, title, rec, list, pages, group, adopted }) {
   const pairs = await read('session', 'pairs');
   const known = list.some((t) => pairs[t.id]);
   const byId = new Map(list.map((t) => [t.id, t]));
+  const busy = new Set();
+  for (const t of list) if (await lookedAt(t)) busy.add(t.id);
   const p = plan({
-    tabs: list.map((t) => ({ id: t.id, url: t.url, title: t.title, busy: t.active })),
+    tabs: list.map((t) => ({ id: t.id, url: t.url, title: t.title, busy: busy.has(t.id) })),
     marks: pages, base: rec?.items || null, pairs: known ? pairs : null, now: Date.now(), offline: !navigator.onLine, adopted,
   });
   if (!p.items) return p; // the folder is being emptied by another computer
