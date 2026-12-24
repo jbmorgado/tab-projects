@@ -51,19 +51,23 @@ export function useDragging(onDrop) {
   const drop = useRef(onDrop);
   drop.current = onDrop; // the list may be refreshed during a drag
 
-  // The others slide to their new places.
+  // The others slide to their new places. Afterwards nothing may still be on its way: what is seen has to be where it is.
   const places = useRef(null);
+  const slides = useRef([]);
   useLayoutEffect(() => {
     const was = places.current;
     places.current = state.drag && new Map();
-    if (!state.drag) return;
+    if (!state.drag) {
+      for (const s of slides.current.splice(0)) s.cancel();
+      return;
+    }
     for (const list of document.querySelectorAll('main, .spaces')) {
       for (const el of list.querySelectorAll(what(state.drag.home))) {
         const key = `${list.className}|${el.dataset.home}|${el.dataset.space}|${el.dataset.path}`;
         const top = topIn(list, el);
         places.current.set(key, top);
         const by = 'slot' in el.dataset || !was?.has(key) ? 0 : was.get(key) - top;
-        if (by) el.animate([{ transform: `translateY(${by}px)` }, { transform: 'none' }], { duration: 130, easing: 'ease-out' });
+        if (by) slides.current.push(el.animate([{ transform: `translateY(${by}px)` }, { transform: 'none' }], { duration: 130, easing: 'ease-out' }));
       }
     }
   });
