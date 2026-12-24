@@ -8,9 +8,13 @@ case ${BROWSER:-brave} in
   *) BIN="/Applications/Brave Browser.app/Contents/MacOS/Brave Browser" ;;
 esac
 W=$(realpath $(mktemp -d)); export PORT=9378 AX=$W/ax
+curl -s -m 2 http://127.0.0.1:$PORT/json/version >/dev/null && { echo "Port $PORT is taken: another test browser is still running."; exit 1; }
 swiftc -O tests/browser/ax.swift -o $AX 2>/dev/null
 curl -s -m 2 http://127.0.0.1:8799/ >/dev/null || { node tests/browser/server.mjs & S=$!; }
-[[ $# -gt 0 ]] || set -- remote features regression crash pickup
+if [[ $# -eq 0 ]]; then
+  set -- remote features regression pickup
+  [[ $BROWSER == chrome ]] || set -- $@ restart # needs a start-up switch that Chrome ignores
+fi
 for t in "$@"; do
   rm -rf $W/$t # each suite starts from an empty profile
   node tests/browser/launch.mjs "$BIN" $W/$t $PWD/dist $PWD/tests/browser/helper > $W/log 2>&1 &

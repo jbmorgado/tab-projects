@@ -9,8 +9,8 @@ const ck = (n, ok, x) => { if (!ok) bad++; console.log(stamp(), ok ? 'PASS' : 'F
 const U = (p) => 'http://localhost:8799/' + p;
 
 /** Start (or restart) one of the two browsers. */
-async function boot(name, port) {
-  const p = spawn('node', [root + '/tests/browser/launch.mjs', BIN, `${W}/${name}`, root + '/dist', root + '/tests/browser/helper'], { stdio: ['ignore', 'pipe', 'inherit'], env: { ...process.env, PORT: port } });
+async function boot(name, port, early) {
+  const p = spawn('node', [root + '/tests/browser/launch.mjs', BIN, `${W}/${name}`, ...(early ? [] : [root + '/dist', root + '/tests/browser/helper'])], { stdio: ['ignore', 'pipe', 'inherit'], env: { ...process.env, PORT: port, ...(early && { LOAD: `${root}/dist,${root}/tests/browser/helper` }) } });
   const pid = await new Promise((r) => p.stdout.on('data', (d) => { const m = String(d).match(/READY (\d+)/); if (m) r(+m[1]); }));
   await sleep(4000);
   process.env.PORT = port; // cdp.mjs reads the port when it loads, so each browser gets its own copy
@@ -31,7 +31,7 @@ async function boot(name, port) {
     async sync(call) {
       const t = await open('chrome://settings/braveSync/setup');
       try {
-        await sleep(5000);
+        await sleep(9000);
         return await cdp.evalIn(c, t, `(async()=>{const all=(r=document,o=[])=>{for(const e of r.querySelectorAll('*')){o.push(e);if(e.shadowRoot)all(e.shadowRoot,o)}return o};const x=all().flatMap(e=>Object.getOwnPropertyNames(e).filter(k=>/proxy/i.test(k)).map(k=>e[k])).find(x=>x?.permanentlyDeleteSyncAccount);if(!x)throw new Error('no sync page: '+location.href);return await (${call})(x)})()`);
       } finally { await c.send('Target.closeTarget', { targetId: t }); }
     },
@@ -91,7 +91,8 @@ try {
   await A.add('Shared', 'a/while-away');
   await A.h(async (u) => { const t = (await chrome.tabs.query({ url: u }))[0]; await chrome.tabs.remove(t.id); }, U('a/from-b'));
   await sleep(40000);
-  B = await boot('B', 9382);
+  // EARLY=1: the extension is there before sync connects, as in normal use. Otherwise it is loaded after sync.
+  B = await boot('B', 9382, process.env.EARLY);
   [v, s] = await until(() => B.group('Shared'), (v) => has('a/3-newer', 'a/while-away')(v) && !has('a/from-b')(v), 120000);
   await sleep(35000);
   const both = [await A.group('Shared'), await B.group('Shared'), await A.links('Shared')];

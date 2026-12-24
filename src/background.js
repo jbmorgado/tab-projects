@@ -37,11 +37,12 @@ let cache = {};
 const forget = () => { cache = {}; };
 const plain = (url) => saveable(url) && !isStyle(url);
 const dirty = new Set(); // folders whose links changed
+const touched = new Set(); // the same, since this worker started: sync may deliver changes before the backups are looked at
 let catchUpTimer;
 /** A bookmark changed: by this extension, by the user, or by sync. The browser doesn't say which, so always compare. */
 function noticed(node, ...folders) {
   if (!plain(node?.url)) { forget(); dirty.add('all'); }
-  folders.forEach((f) => dirty.add(f));
+  for (const f of [...folders, node?.id]) { dirty.add(f); touched.add(f); }
   clearTimeout(catchUpTimer);
   catchUpTimer = setTimeout(async () => {
     const which = new Set(dirty);
@@ -51,7 +52,7 @@ function noticed(node, ...folders) {
 }
 bookmarks.onCreated.addListener((_, node) => noticed(node, node.parentId));
 bookmarks.onChanged.addListener((id, node) => bookmarks.get(id).then(([b]) => noticed(node, b.parentId), () => {}));
-bookmarks.onRemoved.addListener((_, info) => noticed(info.node, info.parentId));
+bookmarks.onRemoved.addListener((id, info) => noticed({ ...info.node, id }, info.parentId));
 bookmarks.onMoved.addListener((id, m) => bookmarks.get(id).then(([b]) => noticed(b, m.parentId, m.oldParentId), () => {}));
 /** Run a folder change, then drop what was remembered: the event may arrive later than the result. */
 const change = async (promise) => { const r = await promise; forget(); return r; };
@@ -476,10 +477,11 @@ async function dropOldBackups() {
 }
 /**
  * At startup: put back whatever the browser didn't manage to write. Only adds and repairs: links that aren't in the
- * backup may be new ones from another computer.
+ * backup may be new ones from another computer. Projects that sync already changed since the start are left alone.
  */
 async function restoreBackups() {
   for (const [key, { space, name, list }] of await backups()) {
+    if (touched.has(key.slice(BACKUP.length))) continue;
     // Go by name, not id: after a crash the browser may hand a lost folder's id to another one.
     const parent = await ensureSpace(space);
     const folder = await ensureFolder(parent.id, name);
@@ -781,18 +783,20 @@ chrome.runtime.onMessage.addListener((m, _, reply) => {
 
 // Group ids change on a browser restart, and links are lost on an update. Nothing is compared until this has run.
 let starting;
+let reloaded = false; // updated or reloaded while running: the browser itself didn't crash, so its bookmarks are right
 function startSoon(delay = 500) {
   starting ??= setTimeout(() => serial(async () => {
     if ((await storage.session.get('started')).started) return;
     await moveOldStyles();
-    await restoreBackups();
+    if (!reloaded) await restoreBackups();
     await storage.session.set({ started: true });
     await recheckAll();
     pruneSoon();
   }).catch((e) => logProblem(`start: ${e.message}`)).finally(() => { starting = null; }), delay);
 }
-chrome.runtime.onStartup.addListener(() => startSoon(3000));
-chrome.runtime.onInstalled.addListener(() => startSoon());
+chrome.runtime.onStartup.addListener(() => startSoon());
+// "install" with backups present means a crash also lost the browser's note that this extension was installed.
+chrome.runtime.onInstalled.addListener(({ reason }) => { reloaded = reason !== 'install'; startSoon(); });
 
 // A safety net under the change events: look at every open project once a minute.
 chrome.alarms.create('save', { periodInMinutes: 1 });
