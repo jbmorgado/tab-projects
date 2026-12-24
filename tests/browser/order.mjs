@@ -21,10 +21,16 @@ const seen = () => page(`[...document.querySelectorAll('main .space, main .row')
 const row = (name) => `[...document.querySelectorAll('main .space, main .row')].find(e=>e.querySelector('b').textContent===${JSON.stringify(name)})`;
 const dragTo = async (from, to, y, stay) => { await page(`(async()=>{const a=${row(from)},b=${row(to)};const p=(e,y)=>{const r=e.getBoundingClientRect();return{bubbles:true,cancelable:true,button:0,buttons:1,clientX:r.left+30,clientY:r.top+r.height*y}};const w=()=>new Promise(r=>setTimeout(r,60));const fire=(e,n,o)=>e.dispatchEvent(new PointerEvent(n,o));fire(a,'pointerdown',p(a,.5));await w();fire(b,'pointermove',p(b,${y}));await w();${stay ? '' : `fire(b,'pointerup',{...p(b,${y}),buttons:0})`}})()`); };
 
+// Load the popup again and wait until it is drawn: on a busy machine that can take a while. A list that never comes still fails.
+const reopen = async () => {
+  await page('window.old=1;location.reload()').catch(() => {});
+  for (let i = 0; i < 60; i++) { await sleep(500); if (await page(`!window.old&&!!document.querySelector('main .row, main .space')`).catch(() => 0)) return sleep(1000); }
+  throw new Error('the list did not appear in 30 s');
+};
 let v = await seen();
 ck('“All” shows workspaces with folders and projects inside', eq(v, ['Work', '-Alpha', '-Paper', '--draft', '--review', '-Beta', 'Home', '-Shed', '-Trips', '--Ferry']), v);
 await L.h(async () => { const g = (await chrome.tabGroups.query({})).find((g) => g.title.endsWith('Alpha')); await chrome.tabs.remove((await chrome.tabs.query({ groupId: g.id })).map((t) => t.id)); });
-await sleep(3000); await page('location.reload()'); await sleep(2500);
+await sleep(3000); await reopen();
 v = [await seen(), await page(`${row('Alpha')}.querySelector('.group').className + ${row('Beta')}.querySelector('.group').className`)];
 ck('a closed project keeps its place and only looks different', v[0][1] === '-Alpha' && /closed.*open/.test(v[1]), v);
 await shot('all');
@@ -44,12 +50,12 @@ v = await names('Home'); ck('Alt+↑ moves a project up', eq(v.slice(0, 2), ['Sh
 await page(`document.querySelector('[aria-label="Rename folder Paper"]').click()`); await sleep(300);
 await page(`(()=>{const e=document.querySelector('[aria-label="Folder name"]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(e,'Article');e.dispatchEvent(new Event('input',{bubbles:true}));e.form.requestSubmit()})()`); await sleep(3500);
 v = await names('Home'); ck('renaming a folder renames what is in it', eq(v.slice(-2), ['Article/draft', 'Article/Alpha']), v);
-await page(`${row('Home')}.querySelector('.fold').click()`); await sleep(200); await page('location.reload()'); await sleep(2000);
+await page(`${row('Home')}.querySelector('.fold').click()`); await sleep(200); await reopen();
 v = await seen(); ck('a folded workspace stays folded', eq(v, ['Work', '-Beta', 'Home']), v);
 await page(`${row('Home')}.querySelector('.fold').click()`); await sleep(200);
 v = await names('Home'); await sleep(65000); ck('the minute check leaves the order alone', eq(await names('Home'), v), [v, await names('Home')]);
 await dragTo('Beta', 'Article', 0.5, true); await shot('drag');
-await page('location.reload()'); await sleep(1500); await page(`document.querySelector('nav [title=Home]').click()`); await sleep(300); await page(`${row('Shed')}.querySelector('.caret').click();${row('review')}.querySelector('.more').click()`); await shot('home');
+await reopen(); await page(`document.querySelector('nav [title=Home]').click()`); await sleep(300); await page(`${row('Shed')}.querySelector('.caret').click();${row('review')}.querySelector('.more').click()`); await shot('home');
 
 // Workspaces: by their heading, by their icon on the left, and with the keyboard.
 const homes = () => L.h(async () => { const f = (await chrome.bookmarks.search({ title: 'Projects' })).find((b) => !b.url); return (await chrome.bookmarks.getChildren(f.id)).map((b) => b.title).filter((t) => !t.startsWith('_')); });
@@ -63,7 +69,7 @@ const carry = async (from, to, y, stay) => { // real mouse events
   if (!stay) await m('mouseReleased', b, 0);
 };
 await L.mk('Lab/Bench', 'red', ['lab/1']); await sleep(2500);
-await page(`${icon('All')}.click()`); await page('location.reload()'); await sleep(2000);
+await page(`${icon('All')}.click()`); await reopen();
 const first = await homes(); // new ones go last
 ck('workspaces are listed in bookmark order', first.at(-1) === 'Lab' && (await icons()) === `All,${first}`, [first, await icons()]);
 const last = `${row('Lab')}.closest('section')`;
@@ -75,7 +81,7 @@ await carry(icon('Lab'), icon(first[1]), 0.2); await sleep(2500);
 v = [await homes(), await page(`${icon('All')}.getAttribute('aria-pressed')`)]; ck('dragging an icon on the left', eq(v, [['Lab', first[1], first[0]], 'true']), v);
 await page(`${icon('Lab')}.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',altKey:true,bubbles:true,cancelable:true}))`); await sleep(2500);
 v = await homes(); ck('Alt+↓ moves a workspace down', eq(v, [first[1], 'Lab', first[0]]), v);
-await page('location.reload()'); await sleep(2000); v = await icons(); ck('the order is there after opening again', v === `All,${[first[1], 'Lab', first[0]]}`, v);
+await reopen(); v = await icons(); ck('the order is there after opening again', v === `All,${[first[1], 'Lab', first[0]]}`, v);
 // A project dropped on a project goes inside it, and what is dragged is visible on the way.
 const ghost = () => page(`(()=>{const g=document.querySelector('.ghost');if(!g)return null;const r=g.getBoundingClientRect();return {text:g.innerText.replace(/\\s+/g,' ').trim(),inside:r.left>=0&&r.top>=0&&r.right<=innerWidth&&r.bottom<=innerHeight}})()`);
 const shed = `${row('Shed')}`, beta = `${row('Beta')}`;
