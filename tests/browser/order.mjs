@@ -22,15 +22,15 @@ const row = (name) => `[...document.querySelectorAll('main .space, main .row')].
 const dragTo = async (from, to, y, stay) => { await page(`(async()=>{const a=${row(from)},b=${row(to)};const p=(e,y)=>{const r=e.getBoundingClientRect();return{bubbles:true,cancelable:true,button:0,buttons:1,clientX:r.left+30,clientY:r.top+r.height*y}};const w=()=>new Promise(r=>setTimeout(r,60));const fire=(e,n,o)=>e.dispatchEvent(new PointerEvent(n,o));fire(a,'pointerdown',p(a,.5));await w();fire(b,'pointermove',p(b,${y}));await w();${stay ? '' : `fire(b,'pointerup',{...p(b,${y}),buttons:0})`}})()`); };
 
 let v = await seen();
-ck('“All” shows workspaces with folders and projects inside', eq(v, ['Home', '-Shed', '-Trips', '--Ferry', 'Work', '-Alpha', '-Paper', '--draft', '--review', '-Beta']), v);
+ck('“All” shows workspaces with folders and projects inside', eq(v, ['Work', '-Alpha', '-Paper', '--draft', '--review', '-Beta', 'Home', '-Shed', '-Trips', '--Ferry']), v);
 await L.h(async () => { const g = (await chrome.tabGroups.query({})).find((g) => g.title.endsWith('Alpha')); await chrome.tabs.remove((await chrome.tabs.query({ groupId: g.id })).map((t) => t.id)); });
 await sleep(3000); await page('location.reload()'); await sleep(2500);
 v = [await seen(), await page(`${row('Alpha')}.querySelector('.group').className + ${row('Beta')}.querySelector('.group').className`)];
-ck('a closed project keeps its place and only looks different', v[0][5] === '-Alpha' && /closed.*open/.test(v[1]), v);
+ck('a closed project keeps its place and only looks different', v[0][1] === '-Alpha' && /closed.*open/.test(v[1]), v);
 await shot('all');
 
 await dragTo('Beta', 'Alpha', 0.2);
-v = await seen(); ck('dragging shows the new order at once', eq(v.slice(4, 7), ['Work', '-Beta', '-Alpha']), v);
+v = await seen(); ck('dragging shows the new order at once', eq(v.slice(0, 3), ['Work', '-Beta', '-Alpha']), v);
 await sleep(2500); v = await names('Work'); ck('…and the bookmarks have it', eq(v, ['Beta', 'Alpha', 'Paper/draft', 'Paper/review']), v);
 await dragTo('Alpha', 'Paper', 0.5); await sleep(3000);
 v = await names('Work'); ck('dropped on a folder: goes inside', eq(v, ['Beta', 'Paper/draft', 'Paper/review', 'Paper/Alpha']), v);
@@ -45,10 +45,49 @@ await page(`document.querySelector('[aria-label="Rename folder Paper"]').click()
 await page(`(()=>{const e=document.querySelector('[aria-label="Folder name"]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(e,'Article');e.dispatchEvent(new Event('input',{bubbles:true}));e.form.requestSubmit()})()`); await sleep(3500);
 v = await names('Home'); ck('renaming a folder renames what is in it', eq(v.slice(-2), ['Article/draft', 'Article/Alpha']), v);
 await page(`${row('Home')}.querySelector('.fold').click()`); await sleep(200); await page('location.reload()'); await sleep(2000);
-v = await seen(); ck('a folded workspace stays folded', eq(v, ['Home', 'Work', '-Beta']), v);
+v = await seen(); ck('a folded workspace stays folded', eq(v, ['Work', '-Beta', 'Home']), v);
 await page(`${row('Home')}.querySelector('.fold').click()`); await sleep(200);
 v = await names('Home'); await sleep(65000); ck('the minute check leaves the order alone', eq(await names('Home'), v), [v, await names('Home')]);
 await dragTo('Beta', 'Article', 0.5, true); await shot('drag');
 await page('location.reload()'); await sleep(1500); await page(`document.querySelector('nav [title=Home]').click()`); await sleep(300); await page(`${row('Shed')}.querySelector('.caret').click();${row('review')}.querySelector('.more').click()`); await shot('home');
+
+// Workspaces: by their heading, by their icon on the left, and with the keyboard.
+const homes = () => L.h(async () => { const f = (await chrome.bookmarks.search({ title: 'Projects' })).find((b) => !b.url); return (await chrome.bookmarks.getChildren(f.id)).map((b) => b.title).filter((t) => !t.startsWith('_')); });
+const icons = () => page(`[...document.querySelectorAll('.spaces .ri:not(.add)')].map(e=>e.title).join()`);
+const icon = (n) => `document.querySelector('nav [title=${n}]')`;
+const carry = async (from, to, y, stay) => { // real mouse events
+  const at = (e, y) => page(`(()=>{const r=${e}.getBoundingClientRect();return [r.left+30,r.top+r.height*${y}]})()`);
+  const m = (type, [x, y], buttons) => L.c.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons, clickCount: 1 }, sessionId);
+  const a = await at(from, 0.5), b = await at(to, y);
+  await m('mousePressed', a, 1); await m('mouseMoved', [a[0], a[1] + 8], 1); await m('mouseMoved', b, 1); await sleep(150);
+  if (!stay) await m('mouseReleased', b, 0);
+};
+await L.mk('Lab/Bench', 'red', ['lab/1']); await sleep(2500);
+await page(`${icon('All')}.click()`); await page('location.reload()'); await sleep(2000);
+const first = await homes(); // new ones go last
+ck('workspaces are listed in bookmark order', first.at(-1) === 'Lab' && (await icons()) === `All,${first}`, [first, await icons()]);
+const last = `${row('Lab')}.closest('section')`;
+await carry(row(first[0]), last, 0.8);
+await sleep(100); v = await icons(); ck('dragging a heading below another workspace shows it at once', v === `All,${[first[1], 'Lab', first[0]]}`, v);
+await sleep(2500); v = [await homes(), await page(`document.querySelectorAll('main .fold[aria-expanded=false]').length`)]; ck('…the bookmarks have it, and it did not count as a click', eq(v, [[first[1], 'Lab', first[0]], 0]), v);
+await carry(icon('Lab'), icon(first[1]), 0.2, true); await shot('drag-space');
+await carry(icon('Lab'), icon(first[1]), 0.2); await sleep(2500);
+v = [await homes(), await page(`${icon('All')}.getAttribute('aria-pressed')`)]; ck('dragging an icon on the left', eq(v, [['Lab', first[1], first[0]], 'true']), v);
+await page(`${icon('Lab')}.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',altKey:true,bubbles:true,cancelable:true}))`); await sleep(2500);
+v = await homes(); ck('Alt+↓ moves a workspace down', eq(v, [first[1], 'Lab', first[0]]), v);
+await page('location.reload()'); await sleep(2000); v = await icons(); ck('the order is there after opening again', v === `All,${[first[1], 'Lab', first[0]]}`, v);
+// A project dropped on a project goes inside it, and what is dragged is visible on the way.
+const ghost = () => page(`(()=>{const g=document.querySelector('.ghost');if(!g)return null;const r=g.getBoundingClientRect();return {text:g.innerText.replace(/\\s+/g,' ').trim(),inside:r.left>=0&&r.top>=0&&r.right<=innerWidth&&r.bottom<=innerHeight}})()`);
+const shed = `${row('Shed')}`, beta = `${row('Beta')}`;
+await carry(beta, shed, 0.5, true); v = await ghost(); ck('the dragged group is shown at the pointer, with where it goes', /Beta/.test(v?.text) && /into Shed/.test(v?.text) && v.inside, v); await shot('drag-nest');
+await L.c.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 }, sessionId); await sleep(200);
+v = [await ghost(), await names('Work')]; ck('Escape drops nothing and takes it away', eq(v, [null, ['Beta']]), v);
+await L.c.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: 1, y: 1, button: 'left', buttons: 0, clickCount: 1 }, sessionId);
+await carry(beta, shed, 0.5); await sleep(3000);
+v = [await names('Home'), await seen(), await ghost()]; ck('a project dropped on another is nested in it', v[0].includes('Shed/Beta') && v[1][v[1].indexOf('-Shed') + 1] === '--Beta' && v[2] === null, v); await shot('nested');
+v = await L.h(async () => (await chrome.tabGroups.query({})).map((g) => g.title)); ck('…and its open group is named after it', v.some((t) => t.endsWith('Shed/Beta')), v);
+await carry(icon('Lab'), icon(first[1]), 0.2, true); v = await ghost(); ck('a dragged workspace is shown too', /Lab/.test(v?.text), v); await shot('drag-icon');
+await L.c.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: 300, y: 5, button: 'left', buttons: 0, clickCount: 1 }, sessionId); await sleep(300);
+await page(`${icon('Lab')}.click()`); await sleep(300); v = await page(`document.querySelector('main h3').textContent`); ck('a plain click still opens the workspace', v.startsWith('Lab'), v);
 const prob = await page(`chrome.storage.local.get('problems').then(x=>x.problems||[])`); ck('no problems were logged', !prob.length, prob);
 console.log(bad ? `${bad} FAILED` : 'ALL PASSED'); L.c.close(); process.exit(bad ? 1 : 0);

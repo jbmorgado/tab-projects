@@ -7,10 +7,27 @@ import Group from './Group.jsx';
 export const Tree = createContext(null);
 
 /** Makes a row a place to drop on (see useDragging). */
-export function usePlace(spaceId, path, holds) {
+export function usePlace(spaceId, path) {
   const { over } = useContext(Tree);
   const here = over?.spaceId === spaceId && over.path === path;
-  return [here ? `drop-${over.where}` : '', { 'data-space': spaceId, 'data-path': path, 'data-holds': holds ? 1 : undefined }];
+  return [here ? `drop-${over.where}` : '', { 'data-space': spaceId, 'data-path': path }];
+}
+
+/** Makes a workspace something to drag and to drop a workspace on: [class, attributes for the place, handlers for the handle]. */
+export function useHome(space, free) {
+  const { drag, over, begin, dropOn, spaces } = useContext(Tree);
+  if (!free) return ['', {}, {}];
+  const className = drag?.home === space.id ? 'dragged' : over?.home === space.id ? `drop-${over.where}` : '';
+  return [className, { 'data-home': space.id }, space.fixed ? {} : {
+    onPointerDown: (e) => begin(e, { home: space.id }),
+    onKeyDown: (e) => { // the same without a mouse
+      const by = e.altKey && { ArrowUp: [-1, 'before'], ArrowDown: [1, 'after'] }[e.key];
+      const next = by && spaces[spaces.findIndex((s) => s.id === space.id) + by[0]];
+      if (!by) return;
+      e.preventDefault();
+      if (next) dropOn({ home: next.id, where: by[1] }, { home: space.id });
+    },
+  }];
 }
 
 export default function Rows({ nodes, space, spaceId }) {
@@ -21,7 +38,7 @@ export default function Rows({ nodes, space, spaceId }) {
 
 function Row({ node, space, spaceId, prev, next }) {
   const t = useContext(Tree);
-  const [className, place] = usePlace(spaceId, node.path, node.kids.length > 0);
+  const [className, place] = usePlace(spaceId, node.path);
   const key = `${spaceId}/${node.path}`;
   const shut = !node.project && t.folded.has(key);
   const move = !t.draggable ? {} : {
@@ -35,7 +52,7 @@ function Row({ node, space, spaceId, prev, next }) {
   };
   return (
     <>
-      <div className={`row ${className} ${t.drag?.node.path === node.path && t.drag.spaceId === spaceId ? 'dragged' : ''}`} {...place} {...move}>
+      <div className={`row ${className} ${t.drag?.node?.path === node.path && t.drag.spaceId === spaceId ? 'dragged' : ''}`} {...place} {...move}>
         {node.project
           ? <Group project={node.project} node={node} name={node.name} space={space} innerRef={node.project === t.current ? t.currentRef : null} />
           : <FolderRow node={node} shut={shut} onToggle={() => t.toggle(key)} />}

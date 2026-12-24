@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { applied, drop, renamed, tree } from '../src/tree.js';
+import { applied, drop, dropSpace, ordered, renamed, tree } from '../src/tree.js';
 import { groupTitle, parseTitle } from '../src/text.js';
 
 const P = (...names) => names.map((name) => ({ id: name.toLowerCase(), name, spaceId: 'w', space: 'Work' }));
@@ -28,6 +28,11 @@ test('the only project of a folder can be pulled out, and nothing goes into itse
   assert.equal(drop(ps, { spaceId: 'w', node: at(ps, 'F') }, { spaceId: 'w', path: 'F/x', where: 'after' }), null);
   assert.equal(drop(ps, { spaceId: 'w', node: at(ps, 'B') }, { spaceId: 'w', path: 'B', where: 'before' }), null);
 });
+test('a project dropped on a project is nested in it, with everything it holds', () => {
+  assert.deepEqual(after(P('Resources', 'Summer Trip', 'B'), 'Resources', { path: 'Summer Trip', where: 'into' }), [['Summer Trip*', ['Resources']], 'B']);
+  assert.deepEqual(after(P('F', 'F/x', 'B'), 'F', { path: 'B', where: 'into' }), [['B*', [['F*', ['x']]]]]);
+  assert.deepEqual(after(P('B', 'B/x'), 'B/x', { path: 'B', where: 'after' }), ['B', 'x']); // and out again
+});
 test('scattered folders keep their visible order', () => {
   assert.deepEqual(after(P('F/a', 'X', 'F/b', 'M'), 'M', { path: 'F', where: 'after' }), [['F', ['a', 'b']], 'M', 'X']);
 });
@@ -43,4 +48,16 @@ test('renaming a folder renames everything in it', () => {
 test('a nested name in Unsorted is not taken for a workspace', () => {
   const t = groupTitle({ name: 'Unsorted', icon: '' }, 'Trip/ferry');
   assert.deepEqual(parseTitle(t, [{ name: 'Unsorted', icon: '' }]), { space: 'Unsorted', name: 'Trip/ferry' });
+});
+test('workspaces: bookmark order, Unsorted always last', () => {
+  const S = (...ids) => ids.map((id) => ({ id, fixed: id === 'U' }));
+  const go = (ids, id, home, where) => { const m = dropSpace(S(...ids), id, { home, where }); return m && ordered(S(...ids), m).map((s) => s.id).join(''); };
+  assert.equal(ordered(S('W', 'U', 'H')).map((s) => s.id).join(''), 'WHU');
+  assert.equal(go('WHA', 'A', 'W', 'before'), 'AWH');
+  assert.equal(go('WHA', 'W', 'H', 'after'), 'HWA');
+  assert.equal(go('WUH', 'W', 'H', 'after'), 'HWU'); // stored in the middle, shown last
+  assert.equal(go('WUH', 'W', 'U', 'before'), 'HWU');
+  assert.equal(go('WUH', 'W', 'U', 'after'), 'HWU');
+  assert.deepEqual(dropSpace(S(...'WUH'), 'W', { home: 'H', where: 'after' }), { id: 'W', before: null });
+  for (const [id, home, where] of [['W', 'W', 'after'], ['W', 'H', 'before'], ['H', 'W', 'after'], ['U', 'W', 'before'], ['W', 'gone', 'after']]) assert.equal(go('WHU', id, home, where), null); // no change
 });

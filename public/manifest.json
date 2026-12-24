@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "minimum_chrome_version": "116",
   "name": "Tab Projects",
-  "version": "0.6.1",
+  "version": "0.7.0",
   "description": "Named tab groups that save themselves as bookmark folders.",
   "permissions": [
     "tabs",

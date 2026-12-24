@@ -103,6 +103,21 @@ try {
   await A.cmd('saveSpace', { ...sp, color: 'pink', icon: '🚀' });
   [v, s] = await until(() => B.group('Shared'), (v) => v?.color === 'pink' && v.title.startsWith('🚀'));
   ck(`a workspace's colour and icon reach the other computer (${s})`, v?.color === 'pink' && v.title.startsWith('🚀'), v);
+  // Order: of workspaces, and of the projects in one.
+  await A.h(async (u) => { const t = await chrome.tabs.create({ url: u, active: false }); const g = await chrome.tabs.group({ tabIds: t.id }); await chrome.tabGroups.update(g, { title: 'Home/Shed' }); }, U('home/1'));
+  const order = async (X) => { const l = await X.cmd('list'); return [l.spaces.filter((x) => !x.fixed).map((x) => x.name), l.projects.filter((p) => p.space === 'Work').map((p) => p.name)].join(' | '); };
+  const reaches = async (what, X, Y, want) => { const [v, s] = await until(() => order(Y), (v) => v === want); await sleep(5000); const both = [await order(X), await order(Y)]; ck(`${what} (${s})`, v === want && both.every((x) => x === want), both); };
+  [v, s] = await until(() => B.links('Shed'), (v) => v?.length === 1);
+  const l = await A.cmd('list'), id = (xs, name) => xs.find((x) => x.name === name).id;
+  const [w0, p0] = (await order(A)).split(' | ').map((x) => x.split(','));
+  ck('both start with the same order', w0.length === 2 && p0.length === 2 && (await order(B)) === (await order(A)), [await order(A), await order(B)]);
+  await A.cmd('placeSpace', { id: id(l.spaces, w0[1]), before: id(l.spaces, w0[0]) });
+  await reaches('a new order of workspaces reaches the other computer', A, B, `${[w0[1], w0[0]]} | ${p0}`);
+  await A.cmd('place', { items: [{ id: id(l.projects, p0[1]), name: p0[1] }], spaceId: id(l.spaces, 'Work'), before: id(l.projects, p0[0]) });
+  await reaches('a new order of projects too', A, B, `${[w0[1], w0[0]]} | ${[p0[1], p0[0]]}`);
+  const lb = await B.cmd('list');
+  await B.cmd('placeSpace', { id: id(lb.spaces, w0[1]), before: null });
+  await reaches('and back, from B to A', B, A, `${w0} | ${[p0[1], p0[0]]}`);
   const cur = (await B.group('Shared')).id;
   await B.h(async (g) => chrome.tabs.remove((await chrome.tabs.query({ groupId: g })).map((t) => t.id)), cur);
   await sleep(40000);

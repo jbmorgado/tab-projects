@@ -63,3 +63,25 @@ export function applied(projects, { spaceId, before, items }) {
   rest.splice(at < 0 ? rest.length : at, 0, ...moved);
   return rest;
 }
+
+/** Workspaces as listed: in bookmark order, Unsorted last wherever it is stored. With a move: as they will be after it. */
+export function ordered(spaces, move) {
+  const all = spaces.filter((s) => s.id !== move?.id);
+  if (move) {
+    const at = all.findIndex((s) => s.id === move.before);
+    all.splice(at < 0 ? all.length : at, 0, spaces.find((s) => s.id === move.id));
+  }
+  return [...all.filter((s) => !s.fixed), ...all.filter((s) => s.fixed)];
+}
+
+/** What dropping a workspace does: {id, before}, last when that is null. Or null if nothing changes. */
+export function dropSpace(spaces, id, { home, where }) {
+  const list = ordered(spaces);
+  const rest = list.filter((s) => s.id !== id);
+  const at = rest.findIndex((s) => s.id === home);
+  if (at < 0 || list.find((s) => s.id === id)?.fixed) return null;
+  const next = rest[where === 'before' ? at : at + 1];
+  // Unsorted may be stored in the middle, so "in front of Unsorted" has to be "last".
+  const move = { id, before: next && !next.fixed ? next.id : null };
+  return ordered(spaces, move).every((s, i) => s === list[i]) ? null : move;
+}

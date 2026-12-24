@@ -2,14 +2,12 @@ import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Archive, ChevronRight, Layers, Pencil, Plus, Search } from 'lucide-react';
 import { readList } from '../list.js';
 import { fold, search } from '../text.js';
-import { applied, drop, inside, tree } from '../tree.js';
+import { applied, drop, dropSpace, inside, ordered, tree } from '../tree.js';
 import Group, { Favicon } from './Group.jsx';
 import SpaceEditor, { HUE } from './SpaceEditor.jsx';
 import { SpaceIcon } from './icons.jsx';
-import Rows, { Tree, usePlace } from './Rows.jsx';
+import Rows, { Tree, useHome, usePlace } from './Rows.jsx';
 import { useDragging } from './useDragging.js';
-
-const byName = (a, b) => a.name.localeCompare(b.name);
 
 // What the popup showed last is kept in localStorage, the only storage that can be read before the first drawing.
 const kept = (key, none) => { try { return JSON.parse(localStorage.getItem(key)) ?? none; } catch { return none; } };
@@ -42,7 +40,7 @@ export default function App({ typed }) {
   useEffect(() => { current.current?.scrollIntoView({ block: 'nearest' }); }, [selected]);
 
   const go = (id) => { setView(id); setEditing(null); setSelected(0); setError(''); keep('view', id); };
-  const spaces = useMemo(() => [...(data?.spaces || [])].sort((a, b) => a.fixed - b.fixed || byName(a, b)), [data]);
+  const spaces = useMemo(() => ordered(data?.spaces || []), [data]);
   const space = spaces.find((s) => s.id === view);
   const inArchive = view === 'archive';
   const spaceOf = (p) => spaces.find((s) => s.name === p.space) || { name: p.space, color: 'grey', icon: '' };
@@ -78,29 +76,34 @@ export default function App({ typed }) {
     keep('folded', [...next]);
   };
   const dropOn = (target, dragged) => {
+    const back = (ok) => ok || readList(data.rootId).then(show); // to how it really is
+    if (dragged.home) {
+      const m = dropSpace(data.spaces, dragged.home, target);
+      if (!m) return;
+      setData({ ...data, spaces: ordered(data.spaces, m) });
+      return send('placeSpace', m).then(back);
+    }
     const live = data.projects.filter((p) => !p.archived);
     const m = drop(live, dragged, target);
     if (!m) return;
     setData({ ...data, projects: [...applied(live, m), ...data.projects.filter((p) => p.archived)] });
-    send('place', m).then((ok) => ok || readList(data.rootId).then(show)); // back to how it really is
+    send('place', m).then(back);
   };
   const { drag, over, begin } = useDragging(dropOn);
   if (!data) return <div className="popup" />;
 
   const closed = data.projects.find((p) => p.id === data.closed && p.groupId == null);
-  const Item = ({ id, name, hue, children }) => (
-    <button className="ri" aria-pressed={view === id && !editing && !query} style={{ '--hue': hue || '#6b7280' }} title={name} onClick={() => { setQuery(''); go(id); }}>{children}<span>{name}</span></button>
-  );
+  const item = (id, name) => ({ name, on: view === id && !editing && !query, onClick: () => { setQuery(''); go(id); } });
   const context = { send, onOpen: openProject, spaces, folded, toggle, drag, over, begin, dropOn, draggable: !inArchive, current: active, currentRef: current };
   return (
     <Tree.Provider value={context}><div className="popup">
       <nav aria-label="Workspaces">
         <div className="spaces">
-          <Item id="all" name="All"><Layers size={17} /></Item>
-          {spaces.map((s) => <Item key={s.id} id={s.id} name={s.name} hue={HUE[s.color]}><SpaceIcon icon={s.icon} /></Item>)}
+          <Item {...item('all', 'All')}><Layers size={17} /></Item>
+          {spaces.map((s) => <Item key={s.id} {...item(s.id, s.name)} space={s}><SpaceIcon icon={s.icon} /></Item>)}
           <button className="ri add" aria-label="New workspace" title="New workspace" aria-pressed={!!editing && !editing.id} onClick={() => { setError(''); setQuery(''); setEditing({ name: '', color: 'blue', icon: '' }); }}><Plus size={17} /><span>New</span></button>
         </div>
-        <Item id="archive" name="Archive"><Archive size={17} /></Item>
+        <Item {...item('archive', 'Archive')}><Archive size={17} /></Item>
       </nav>
       <div className="body">
         <label className="find"><Search size={16} /><input autoFocus value={query} onKeyDown={onKeyDown} aria-label="Search projects, tabs and pages"
@@ -141,15 +144,22 @@ export default function App({ typed }) {
   );
 }
 
+/** One of the icons on the left. A workspace can be dragged there. */
+function Item({ name, on, onClick, space, children }) {
+  const [className, place, handle] = useHome(space, !!space);
+  return <button className={`ri ${className}`} aria-pressed={on} style={{ '--hue': space ? HUE[space.color] : '#6b7280' }} title={name} onClick={onClick} {...place} {...handle}>{children}<span>{name}</span></button>;
+}
+
 /** A workspace in the "All" and archive lists: a heading that folds, with everything in it below. */
 function Space({ space, nodes, onEdit }) {
   const { folded, toggle } = useContext(Tree);
   const [className, place] = usePlace(space.id, '');
+  const [homeClass, home, handle] = useHome(space, !!onEdit); // not in the archive
   const key = `${space.id}/`;
   const shut = folded.has(key);
   return (
-    <section style={{ '--hue': HUE[space.color] }}>
-      <div className={`head space ${className}`} {...place}>
+    <section className={homeClass} style={{ '--hue': HUE[space.color] }} {...home}>
+      <div className={`head space ${className}`} {...place} {...handle}>
         <button className="fold" aria-expanded={!shut} onClick={() => toggle(key)}><ChevronRight size={14} /><SpaceIcon icon={space.icon} size={15} /><b>{space.name}</b></button>
         <span className="n">{nodes.flatMap(inside).length}</span>
         {onEdit && <button className="more" aria-label={`Edit ${space.name}`} title="Edit workspace" onClick={onEdit}><Pencil size={13} /></button>}

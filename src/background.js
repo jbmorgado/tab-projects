@@ -785,10 +785,19 @@ async function place({ items, spaceId, before }) {
     if (g != null) await dress(g, id);
   }
 }
+/** Put a workspace in front of the workspace `before`, or last when that is null. */
+async function placeSpace({ id, before }) {
+  const spaces = await listSpaces();
+  if (!spaces.some((s) => s.id === id && !s.fixed)) return;
+  const parentId = (await root()).id;
+  const kids = await bookmarks.getChildren(parentId);
+  const at = before ? kids.findIndex((b) => b.id === before) : -1;
+  await change(bookmarks.move(id, { parentId, index: at < 0 ? kids.length : at }));
+}
 const editProject = ({ id, name, spaceId }) => place({ items: [{ id, name }], spaceId });
 
 // Opening the popup also looks for groups that were missed, instead of leaving them to the next minute's check.
-const commands = { list: () => { recheckAll(); }, open, store, archive, restore, remove, undo, editProject, place, saveSpace, removeSpace: ({ id }) => removeSpace(id) };
+const commands = { list: () => { recheckAll(); }, open, store, archive, restore, remove, undo, editProject, place, placeSpace, saveSpace, removeSpace: ({ id }) => removeSpace(id) };
 chrome.runtime.onMessage.addListener((m, _, reply) => {
   serial(async () => {
     await commands[m.cmd](m.args || {});
