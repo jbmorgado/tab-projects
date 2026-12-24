@@ -46,6 +46,7 @@ async function boot(name, port, early) {
 const until = async (f, ok, max = 100000) => { const t = Date.now(); let v; while (Date.now() - t < max) { v = await f().catch((e) => String(e)); if (ok(v)) return [v, ((Date.now() - t) / 1000).toFixed(0) + ' s']; await sleep(500); } return [v, 'not in ' + max / 1000 + ' s']; };
 const has = (...p) => (v) => p.every((x) => v?.tabs?.includes(x));
 
+// Interrupted: say so. two.sh keeps the profiles, because only they can still delete the account.
 let A = await boot('A', 9381);
 let B = await boot('B', 9382);
 try {
