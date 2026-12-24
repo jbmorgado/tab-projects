@@ -1,0 +1,26 @@
+// Only meaningful while nobody has touched this computer for five minutes.
+import { start, sleep } from './lib.mjs';
+import { evalIn, targets } from './cdp.mjs';
+const L = await start();
+let bad = 0;
+const ck = (n, ok, x) => { if (!ok) bad++; console.log(ok ? 'PASS' : 'FAIL', n, ok ? '' : JSON.stringify(x)); };
+const U = 'http://localhost:8799/';
+const q = await L.c.send('Target.createTarget', { url: `chrome-extension://${L.tgm}/popup.html`, background: true });
+await sleep(2000);
+const state = await evalIn(L.c, q.targetId, 'chrome.idle.queryState(300)');
+console.log('   the computer is', state);
+await L.mk('Work/Away', 'blue', ['w/1', 'w/2']);
+await sleep(5000);
+const front = (p) => L.h(async (u) => { const t = (await chrome.tabs.query({ url: u }))[0]; await chrome.tabs.update(t.id, { active: true }); }, U + p);
+const other = (from, to) => L.h(async (a, b) => { const x = (await chrome.bookmarks.search({ url: a }))[0]; await chrome.bookmarks.update(x.id, { url: b }); }, U + from, U + to);
+const urls = () => L.h(async () => (await chrome.tabs.query({})).filter((t) => t.groupId >= 0).map((t) => t.url.split('8799/')[1]));
+await front('w/1'); await sleep(2500); await other('w/1', 'w/1-new'); await sleep(6000);
+let v = await urls();
+ck(state === 'active' ? 'someone is here: the tab in front waits' : 'nobody here: the tab in front catches up', v.includes('w/1-new') === (state !== 'active'), v);
+await front('w/2'); await sleep(1500);
+const page = (await targets(L.c)).find((t) => t.url === U + 'w/2');
+await evalIn(L.c, page.targetId, `document.body.insertAdjacentHTML('beforeend','<input>');document.querySelector('input').value='half-written'`);
+await other('w/2', 'w/2-new'); await sleep(6000);
+v = await urls();
+ck('a page with something typed into it is left alone', v.includes('w/2'), v);
+console.log(bad ? `${bad} FAILED` : 'ALL PASSED'); L.c.close(); process.exit(bad ? 1 : 0);
