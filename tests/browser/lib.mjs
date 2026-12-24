@@ -14,6 +14,14 @@ export async function start(){const c=await connect();const L={c};
  // same messages the extension's own popup sends
  L.popup=async(command,detail={})=>{const r=await c.send('Target.createTarget',{url:`chrome-extension://${L.tgm}/app.html`,background:true});await sleep(1500);try{return await evalIn(c,r.targetId,`new Promise(a=>chrome.runtime.sendMessage(${JSON.stringify({command,detail})},x=>a(x??chrome.runtime.lastError?.message)))`)}finally{await c.send('Target.closeTarget',{targetId:r.targetId})}};
  L.fid=t=>L.h(async t=>(await chrome.bookmarks.search({title:t})).find(b=>!b.url)?.id,t);
+ // Pretend someone is at the computer ('active') or not ('idle'), whoever is really there. Staying attached keeps the worker awake, and so the pretence.
+ L.presence=async state=>{const w=(await targets(c)).find(t=>t.type==='service_worker'&&t.url.includes(L.tgm));if(!w)throw new Error('the extension is asleep');
+  L.sw??=(await c.send('Target.attachToTarget',{targetId:w.targetId,flatten:true})).sessionId;
+  const r=await c.send('Runtime.evaluate',{expression:`chrome.idle.queryState=async()=>'${state}';chrome.idle.queryState(300)`,awaitPromise:true,returnByValue:true},L.sw);
+  if(r.result.value!==state)throw new Error('could not pretend')};
+ // Without a window the browser never reports sound, so say it for one page.
+ L.sounding=async url=>{const r=await c.send('Runtime.evaluate',{expression:`{const q=chrome.tabs.query.bind(chrome.tabs);chrome.tabs.query=async x=>(await q(x)).map(t=>t.url==='${url}'?{...t,audible:true}:t);chrome.tabs.query({url:'${url}'}).then(t=>t[0].audible)}`,awaitPromise:true,returnByValue:true},L.sw);
+  if(r.result.value!==true)throw new Error('could not pretend')};
  L.swAlive=async()=>(await targets(c)).some(t=>t.type==='service_worker'&&t.url.includes(L.tgm));
  return L}
 export const show=(l,x)=>console.log('\n## '+l+'\n'+JSON.stringify(x,null,1).replace(/\n\s{2,}/g,' ').replace(/\n \]/g,' ]'));

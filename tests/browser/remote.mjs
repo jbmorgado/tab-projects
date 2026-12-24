@@ -19,6 +19,7 @@ const bm = (method, ...a) => L.h((m, a) => chrome.bookmarks[m](...a).then(() => 
 const tab = (method, ...a) => L.h((m, a) => chrome.tabs[m](...a).then(() => 1), method, a);
 const pop = await L.c.send('Target.createTarget', { url: `chrome-extension://${L.tgm}/popup.html`, background: true });
 await sleep(2000);
+await L.presence('active');
 const cmd = (cmd, args = {}) => evalIn(L.c, pop.targetId, `chrome.runtime.sendMessage(${JSON.stringify({ cmd, args })})`);
 
 const R = await L.mk('Work/Relay', 'blue', S('r/a r/b r/c'));

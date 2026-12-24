@@ -29,7 +29,14 @@ const type = async (sel, v) => { await page(`(()=>{const e=document.querySelecto
 const text = () => page('document.body.innerText');
 const ax = (...a) => { try { return execFileSync(process.env.AX, [process.env.BPID, ...a], { timeout: 8000 }).toString(); } catch (e) { return String(e.stdout || e); } };
 // Presses the browser's own menu item. The accessibility tree is sometimes slow to appear, so try until the group is gone.
+// Without a window there is no such menu: the group is ended another way, and the checks about the menu say SKIP.
+const menu = !!process.env.WINDOW;
+const ckMenu = (n, ...a) => (menu ? ck(n, ...a) : console.log('SKIP', n, '(needs WINDOW=1)'));
 const native = async (group, item) => {
+  if (!menu) {
+    if (item === 'Delete group') return cmd('remove', { id: (await project(group.split(' · ')[1])).id });
+    return L.h(async (title) => { const g = (await chrome.tabGroups.query({ title }))[0]; await chrome.tabs.remove((await chrome.tabs.query({ groupId: g.id })).map((t) => t.id)); }, group);
+  }
   for (let i = 0; i < 15 && !ax('dump', `group ${group} - `).includes('AXTabGroup'); i++) await sleep(2000);
   for (let i = 0; i < 6 && group in (await groups()); i++) {
     ax('act', `group ${group} - `, 'AXShowMenu', 'AXTabGroup'); await sleep(1500);
@@ -75,20 +82,20 @@ ck('typing the workspace in lower case still finds it', g['🤖 AI · Tests'] ==
 await sleep(3000);
 ck('it found its own profile folder', (await page(`chrome.storage.local.get('profileDir').then(x=>x.profileDir)`)) === fold + 'Default/', await page(`chrome.storage.local.get(['profileDir','browserFolders'])`));
 await native('Job · Apollo', 'Close group'); await sleep(3500); t = await tree(); g = await groups();
-ck('“Close group” closes and keeps the project', !g['Job · Apollo'] && t['Job/Apollo']?.length === 2, [g, t]);
+ckMenu('“Close group” closes and keeps the project', !g['Job · Apollo'] && t['Job/Apollo']?.length === 2, [g, t]);
 await reload(); await go('Job'); ck('…and the popup says so', /Closed “Apollo”/.test(await text()), await text());
 await cmd('open', { id: (await project('Apollo')).id }); await sleep(3000); g = await groups();
 ck('reopening restores title and colour', g['Job · Apollo'] === 'purple', g);
 await native('🤖 AI · Tests', 'Delete group'); await sleep(4000); g = await groups(); t = await tree();
-ck('“Delete group” deletes the project', !g['🤖 AI · Tests'] && !('AI/Tests' in t), [g, t]);
-await reload(); ck('…and the popup offers Undo', /Deleted “Tests”/.test(await text()), await text());
+ckMenu('“Delete group” deletes the project', !g['🤖 AI · Tests'] && !('AI/Tests' in t), [g, t]);
+await reload(); ckMenu('…and the popup offers Undo', /Deleted “Tests”/.test(await text()), await text());
 const make = async (n, k) => { const m = await L.mk('Job/' + n, 'red', Array.from({ length: k }, (_, i) => `${n}/${i}`)); await sleep(5500); return m; };
 const endOne = async (n, k, how, keep) => { const m = await make(n, k); await how(m); await sleep(4000); t = await tree(); ck(`${keep ? 'kept' : 'deleted'}: ${n}`, !!t['Job/' + n] === keep && !(await groups())['Job · ' + n], t); };
 await endOne('its only tab closed', 1, (m) => L.h((i) => chrome.tabs.remove(i).then(() => 1), m.ids[0]), true);
 await endOne('tabs closed one by one', 3, async (m) => { for (const i of m.ids) { await L.h((i) => chrome.tabs.remove(i).then(() => 1), i); await sleep(300); } }, true);
 await endOne('all tabs closed together', 3, (m) => L.h((i) => chrome.tabs.remove(i).then(() => 1), m.ids), true);
 await endOne('tabs ungrouped', 2, (m) => L.h((i) => chrome.tabs.ungroup(i).then(() => 1), m.ids), true);
-await endOne('lone tab', 1, async () => { await native('Job · lone tab', 'Delete group'); }, false);
+if (menu) await endOne('lone tab', 1, async () => { await native('Job · lone tab', 'Delete group'); }, false); else ckMenu('deleted: lone tab');
 await page(`chrome.runtime.sendMessage({cmd:'list'}).then(async d=>{for(const p of d.projects)if(/closed|ungrouped/.test(p.name))await chrome.runtime.sendMessage({cmd:'remove',args:{id:p.id}})})`);
 
 // Browse on, then close before the 1 s save.

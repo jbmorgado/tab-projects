@@ -3,7 +3,9 @@ import { spawn } from 'node:child_process';
 const [bin, profile, ...exts] = process.argv.slice(2);
 // LOAD: comma-separated extensions that must be there from the first moment, as installed ones are (Brave only).
 const early = process.env.LOAD ? [`--load-extension=${process.env.LOAD}`, '--disable-features=DisableLoadExtensionCommandLineSwitch'] : [];
-const p = spawn(bin, [...early, `--user-data-dir=${profile}`, `--remote-debugging-port=${process.env.PORT}`, '--remote-debugging-pipe', '--enable-unsafe-extension-debugging',
+// No window unless asked for, so that a test run doesn't take the focus from whoever is working on this computer.
+const quiet = process.env.WINDOW ? [] : ['--headless=new'];
+const p = spawn(bin, [...early, ...quiet, `--user-data-dir=${profile}`, `--remote-debugging-port=${process.env.PORT}`, '--remote-debugging-pipe', '--enable-unsafe-extension-debugging',
   '--use-mock-keychain', '--no-first-run', '--no-default-browser-check', ...(process.env.SYNC ? ['--restore-last-session'] : ['--disable-sync']), '--window-size=1100,750'], { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] });
 process.on('SIGTERM', () => p.kill());
 p.on('exit', () => process.exit());

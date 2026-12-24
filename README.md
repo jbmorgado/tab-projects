@@ -7,7 +7,7 @@ An extension for Brave and Chrome. A named tab group saves itself as a bookmark 
 - Keep Developer mode on: the browser disables unpacked extensions, shortcut included, when it is off.
 - Turn on "Allow access to file URLs" in the extension's details. Without it "Delete group" in the tab strip can't be told apart
   from "Close group", and the project is kept.
-- `_Removed` keeps the last 200 links taken out of projects. `_Archive` holds archived projects.
+- `_Removed` keeps the last 200 links taken out of projects; the Archive view lists the latest 50. `_Archive` holds archived projects.
 - Page search keeps up to 300 words per project page in the extension's local storage, unencrypted.
 
 ## Saving
@@ -22,16 +22,17 @@ Turn on Brave Sync (or Chrome's sync) for bookmarks on each one and install the 
 bookmarks; the extension keeps open groups in step with them. Note that this syncs all bookmarks, not only the projects.
 
 - Changes made on either side are combined (`src/merge.js`). A computer with old tabs never overwrites newer links.
-- The tab you are looking at waits until you switch to another one.
+- The tab you are looking at waits until you switch to another one, or until nobody has used the computer for five minutes.
+  A page with something typed into it, or playing sound, is left alone even then.
 - Closing a group is local. Archiving or deleting closes it everywhere; Undo works on any of the computers for 10 minutes.
 - The same tab changed on two computers: one address wins, and the other goes to `_Removed`.
 - Workspace colours and icons are kept in a link inside each workspace folder, so they travel too.
 
 ## Tests
 
-Run one at a time. They use separate, empty browsers and need macOS Accessibility permission for the terminal, because they
-press the browser's own menu items.
+Run one at a time. They use separate, empty browsers without a window, so they don't take the focus. Put `WINDOW=1` in front to
+include the checks that press the browser's own menu items; those need macOS Accessibility permission for the terminal.
 
 - `npm run test:unit`
-- `npm run test:browser` (put `BROWSER=chrome` in front for Chrome). The `remote` suite plays another computer by editing bookmarks.
+- `npm run test:browser` (put `BROWSER=chrome` in front for Chrome, `SLOW=2` on a busy machine). The `remote` suite plays another computer by editing bookmarks.
 - `npm run test:sync` links two empty Brave profiles through the real Brave Sync, with a temporary account that it deletes afterwards.

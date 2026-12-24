@@ -11,6 +11,7 @@ await sleep(4000);
 const q = await L.c.send('Target.createTarget', { url: `chrome-extension://${L.tgm}/popup.html`, background: true });
 await sleep(2500);
 const page = (x) => evalIn(L.c, q.targetId, x);
+for (let i = 0; i < 40 && !(await page(`!!document.querySelector('nav [title=Archive]')`)); i++) await sleep(500);
 ck('not shown among the projects', !(await page('document.body.innerText')).includes('figures'));
 await page(`document.querySelector('nav [title=Archive]').click()`); await sleep(500);
 ck('a closed tab is listed under Archive', /Removed tabs[\s\S]*paper – figures/.test(await page('document.body.innerText')), await page('document.body.innerText'));

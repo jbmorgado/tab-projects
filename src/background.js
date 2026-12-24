@@ -302,18 +302,19 @@ async function going(tabId, from, to) {
 }
 
 // The tab in front counts as being looked at only while someone is there. Otherwise a computer left on overnight would
-// still show yesterday's page in the morning. A page with something typed into it is never touched.
+// still show yesterday's page in the morning. A page with something typed into it, or playing sound (a film or a call
+// needs no mouse), is never touched.
 const AWAY = 300; // seconds
 async function lookedAt(t) {
   if (!t.active) return false;
-  if ((await chrome.idle.queryState(AWAY)) === 'active') return true;
+  if (t.audible || (await chrome.idle.queryState(AWAY)) === 'active') return true;
   try {
-    const [{ result }] = await chrome.scripting.executeScript({
-      target: { tabId: t.id },
+    const frames = await chrome.scripting.executeScript({
+      target: { tabId: t.id, allFrames: true }, // many editors live in an embedded frame
       func: () => !!document.querySelector('[contenteditable=""],[contenteditable="true"]')
         || [...document.querySelectorAll('input,textarea')].some((e) => (/^(checkbox|radio)$/.test(e.type) ? e.checked !== e.defaultChecked : e.type !== 'hidden' && e.value !== e.defaultValue)),
     });
-    return result;
+    return frames.some((f) => f.result);
   } catch { return true; } // can't tell, so leave it alone
 }
 chrome.idle.setDetectionInterval(AWAY);
