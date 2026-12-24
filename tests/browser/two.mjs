@@ -28,16 +28,16 @@ async function boot(name, port) {
     h: (f, ...a) => cdp.evalIn(c, helper, `(${f})(...${JSON.stringify(a)})`),
     cmd: (cmd, args = {}) => cdp.evalIn(c, popup, `chrome.runtime.sendMessage(${JSON.stringify({ cmd, args })})`),
     local: (k) => cdp.evalIn(c, popup, `chrome.storage.local.get(${JSON.stringify(k)})`),
-    async sync(call, page = 'setup') {
+    async sync(call) {
       const t = await open('chrome://settings/braveSync/setup');
       try {
         await sleep(5000);
-        return await cdp.evalIn(c, t, `(async()=>{const all=(r=document,o=[])=>{for(const e of r.querySelectorAll('*')){o.push(e);if(e.shadowRoot)all(e.shadowRoot,o)}return o};const e=all().find(e=>e.syncBrowserProxy_);if(!e)throw new Error('no sync page: '+location.href);return await (${call})(e.syncBrowserProxy_)})()`);
+        return await cdp.evalIn(c, t, `(async()=>{const all=(r=document,o=[])=>{for(const e of r.querySelectorAll('*')){o.push(e);if(e.shadowRoot)all(e.shadowRoot,o)}return o};const x=all().flatMap(e=>Object.getOwnPropertyNames(e).filter(k=>/proxy/i.test(k)).map(k=>e[k])).find(x=>x?.permanentlyDeleteSyncAccount);if(!x)throw new Error('no sync page: '+location.href);return await (${call})(x)})()`);
       } finally { await c.send('Target.closeTarget', { targetId: t }); }
     },
     group: (end) => B.h(async (end) => { const g = (await chrome.tabGroups.query({})).filter((g) => g.title.endsWith(end)); if (!g.length) return null; return { n: g.length, id: g[0].id, title: g[0].title, color: g[0].color, tabs: (await chrome.tabs.query({ groupId: g[0].id })).map((t) => (t.url || t.pendingUrl).replace(/.*8799\//, '')) }; }, end),
     links: (name) => B.h(async (name) => { const f = (await chrome.bookmarks.search({ title: name })).find((b) => !b.url); return f ? (await chrome.bookmarks.getChildren(f.id)).map((b) => (b.url || '').replace(/.*8799\//, '')) : null; }, name),
-    go: (end, from, to) => B.h(async (end, from, to) => { const g = (await chrome.tabGroups.query({})).find((g) => g.title.endsWith(end)); const t = (await chrome.tabs.query({ groupId: g.id })).find((t) => t.url === from); await chrome.tabs.update(t.id, { url: to }); }, end, U(from), U(to)),
+    go: (end, from, to) => B.h(async (end, from, to) => { const g = (await chrome.tabGroups.query({})).find((g) => g.title.endsWith(end)); const t = (await chrome.tabs.query({ groupId: g.id })).find((t) => t.url === from); await chrome.tabs.update(t.id, { active: true }); await new Promise((r) => setTimeout(r, 300)); await chrome.tabs.update(t.id, { url: to }); await new Promise((r) => setTimeout(r, 2500)); const o = (await chrome.tabs.query({})).find((t) => t.groupId < 0); await chrome.tabs.update(o.id, { active: true }); }, end, U(from), U(to)),
     add: (end, path) => B.h(async (end, url) => { const g = (await chrome.tabGroups.query({})).find((g) => g.title.endsWith(end)); const t = await chrome.tabs.create({ url, active: false }); await chrome.tabs.group({ groupId: g.id, tabIds: t.id }); }, end, U(path)),
     async quit() { c.send('Browser.close').catch(() => {}); await new Promise((r) => p.on('exit', r)); await sleep(1500); },
   };
@@ -116,7 +116,7 @@ try {
 
 // Delete the temporary account, and only believe it once the device list says so.
 try {
-  await Promise.race([A.sync(`async p=>{await p.permanentlyDeleteSyncAccount();return 1}`), sleep(40000)]);
+  await Promise.race([A.sync(`async p=>{await p.permanentlyDeleteSyncAccount();return 1}`), sleep(40000).then(() => { throw new Error('no answer'); })]);
   await sleep(4000);
   const left = await A.sync(`async p=>{try{return (await p.getDeviceList()).length}catch{return 0}}`);
   console.log(stamp(), 'sync account deleted, devices left:', left);

@@ -77,6 +77,11 @@ v = await links('Relay');
 ck('a page that redirects here keeps its original link', v.includes('go/x') && !v.includes('login/x'), v);
 ck('a page that keeps changing its own address does not keep changing the link', v.includes('drift/x'), v);
 
+const quick = await L.h(async (u) => { const t = (await chrome.tabs.query({ url: u + 'r/new' }))[0]; await chrome.tabs.update(t.id, { active: true }); await new Promise((r) => setTimeout(r, 300)); await chrome.tabs.update(t.id, { url: u + 'r/clicked' }); return t.id; }, U(''));
+v = await until(() => links('Relay'), (v) => v.includes('r/clicked'));
+ck('a link clicked right after switching to a tab opened by sync is saved', quick && v.includes('r/clicked') && !v.includes('r/new'), v);
+await L.h(async () => { const t = (await chrome.tabs.query({})).find((t) => t.groupId < 0); await chrome.tabs.update(t.id, { active: true }); });
+
 await bm('update', await folder('Relay'), { title: 'Relay two' });
 v = await until(() => group('Relay two'), Boolean);
 await sleep(2500);

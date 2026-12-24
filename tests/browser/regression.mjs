@@ -1,6 +1,6 @@
 import{start,sleep}from'./lib.mjs';import{evalIn}from'./cdp.mjs';const L=await start();let bad=0;
 const ck=(n,ok,x)=>{if(!ok)bad++;console.log(ok?'PASS':'FAIL',n,ok?'':JSON.stringify(x))};
-const tree=()=>L.h(async()=>{const f=(await chrome.bookmarks.getChildren('2')).find(b=>b.title==='Projects');if(!f)return{};const o={};for(const a of(await chrome.bookmarks.getSubTree(f.id))[0].children)if(a.title==='_Removed')o._=a.children.map(b=>b.url.replace(/.*8799\//,''));else for(const p of a.children)o[a.title+'/'+p.title]=p.children.map(b=>b.url?b.url.replace(/.*8799\//,''):'[FOLDER]');return o});
+const tree=()=>L.h(async()=>{const f=(await chrome.bookmarks.getChildren('2')).find(b=>b.title==='Projects');if(!f)return{};const o={};for(const a of(await chrome.bookmarks.getSubTree(f.id))[0].children)if(a.title==='_Removed')o._=a.children.map(b=>b.url.replace(/.*8799\//,''));else for(const p of a.children)if(p.children)o[a.title+'/'+p.title]=p.children.map(b=>b.url?b.url.replace(/.*8799\//,''):'[FOLDER]');return o});
 const pop=await L.c.send('Target.createTarget',{url:`chrome-extension://${L.tgm}/popup.html`,background:true});await sleep(2000);
 const cmd=(c,id)=>evalIn(L.c,pop.targetId,`chrome.runtime.sendMessage(${JSON.stringify({cmd:c,args:{id}})})`);
 const pid=async n=>(d=>d.projects.find(p=>d.spaces.find(s=>s.id===p.spaceId).name+'/'+p.name===n)?.id)(await cmd('list'));

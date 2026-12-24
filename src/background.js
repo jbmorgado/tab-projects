@@ -264,6 +264,7 @@ async function toTrash(ids, copies) {
 // browsing on, and neither is a page changing its own address before the user has looked at it.
 const nav = () => read('session', 'nav');
 const SETTLE = 2000;
+const landed = {}; // tabId -> its address when the user switched to it
 
 /** Give each tab the address it stands for. Returns {tabs, busy: true if some page is still arriving}. */
 async function settle(list) {
@@ -282,8 +283,12 @@ async function settle(list) {
       if (now - x.at > 60000 || (there && now - x.seen.at >= SETTLE)) x.settled = true;
       else arriving = true;
     }
-    if (x.settled && t.active) { delete n[t.id]; edited = true; }
-    return { ...t, url: x.to, shown: x.settled ? t.url : undefined };
+    if (!x.settled || !t.active) return { ...t, url: x.to, shown: x.settled ? t.url : undefined };
+    // The user is on it now. Anything after the address it had when they arrived is theirs.
+    delete n[t.id];
+    edited = true;
+    const shown = landed[t.id] || t.url;
+    return shown === t.url ? { ...t, url: x.to, shown } : t;
   });
   if (edited) await storage.session.set({ nav: n });
   return { tabs: tabsNow, arriving };
@@ -531,8 +536,9 @@ tabs.query({}).then((ts) => ts.forEach((t) => (known[t.id] ??= t.groupId)));
 tabs.onUpdated.addListener((_, c, t) => {
   if (c.url || c.title || c.groupId !== undefined || c.status === 'complete') touch(t);
 });
-tabs.onActivated.addListener(async () => {
+tabs.onActivated.addListener(async ({ tabId }) => {
   noteSoon();
+  landed[tabId] = (await tabs.get(tabId).catch(() => null))?.url;
   // The tab that was being looked at may have been waiting to catch up, or a followed page is now the user's.
   const { waiting = {}, nav: n = {} } = await storage.session.get(['waiting', 'nav']);
   Object.keys(waiting).forEach((g) => soon(+g));
@@ -546,6 +552,7 @@ tabs.onMoved.addListener((id) => tabs.get(id).then(touch).catch(() => {}));
 tabs.onRemoved.addListener((id, info) => {
   const g = known[id];
   delete known[id];
+  delete landed[id];
   if (info.isWindowClosing) return;
   if (g !== undefined) soon(g);
   else recheckAll();
