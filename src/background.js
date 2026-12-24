@@ -678,10 +678,12 @@ async function list() {
         name: p.title, groupId: openGroupOf(l, p.id),
         pages: (await pagesOf(p.id)).map(({ title, url }) => ({ title, url })),
       });
+  const trash = (await subfolders((await root()).id)).find((f) => f.title === TRASH);
+  const removed = trash ? (await pagesOf(trash.id)).slice(0, 50).map(({ title, url }) => ({ title, url })) : [];
   const { closed } = await storage.session.get('closed');
   const { deleted = [] } = await storage.local.get('deleted');
   return {
-    spaces, projects, fileAccess: await allowed(),
+    spaces, projects, removed, fileAccess: await allowed(),
     // Only the most recent of the two is offered.
     closed: closed && Date.now() - closed.at < 120000 && !(deleted[0]?.at > closed.at) ? closed.id : null,
     undo: deleted[0] && Date.now() - deleted[0].at < 600000 ? deleted[0].name : null,

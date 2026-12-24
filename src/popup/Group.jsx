@@ -4,7 +4,7 @@ import { HUE } from './SpaceEditor.jsx';
 import { SpaceIcon } from './icons.jsx';
 
 const DARK_TEXT = ['yellow', 'orange', 'cyan']; // white isn't readable on these
-const Favicon = ({ url }) => <img className="fav" alt="" loading="lazy" src={chrome.runtime.getURL(`_favicon/?pageUrl=${encodeURIComponent(url)}&size=32`)} />;
+export const Favicon = ({ url }) => <img className="fav" alt="" loading="lazy" src={chrome.runtime.getURL(`_favicon/?pageUrl=${encodeURIComponent(url)}&size=32`)} />;
 
 /** A project, drawn as the tab group it is: a coloured group label, then its tabs. */
 export default function Group({ project: p, space, spaces, showSpace, selected, innerRef, send, onOpen }) {

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Archive, Layers, Pencil, Plus, Search } from 'lucide-react';
-import { search } from '../text.js';
-import Group from './Group.jsx';
+import { fold, search } from '../text.js';
+import Group, { Favicon } from './Group.jsx';
 import SpaceEditor, { HUE } from './SpaceEditor.jsx';
 import { SpaceIcon } from './icons.jsx';
 
@@ -44,6 +44,8 @@ export default function App() {
       .map(([title, items]) => ({ title, items: items.sort(order) })).filter((s) => s.items.length);
     return { sections, rows: sections.flatMap((s) => s.items), archivedHits: query && !inArchive ? hits.filter((p) => p.archived).length : 0 };
   }, [data, query, words, view, spaces]);
+  // Links taken out of projects, by closing a tab or because another computer's version won.
+  const removed = !inArchive ? [] : (data?.removed || []).filter((b) => fold(query).split(/\s+/).every((t) => fold(`${b.title} ${b.url}`).includes(t)));
   const active = rows[Math.min(selected, rows.length - 1)];
 
   const openProject = async (p, url) => (await send('open', { id: p.id, url })) && window.close();
@@ -93,7 +95,11 @@ export default function App() {
                 {s.items.map((p) => <Group key={p.id} project={p} space={spaceOf(p)} spaces={spaces} showSpace={!space || !!query} selected={p === active && !!query}
                   innerRef={p === active ? current : null} send={send} onOpen={openProject} />)}</section>
             ))}
-            {!rows.length && <p>{query ? 'Nothing matches.' : inArchive ? 'Nothing archived yet.' : `Name a tab group “${space && !space.fixed ? space.name : 'Work'}/Something” and it is saved here.`}</p>}
+            {removed.length > 0 && (
+              <section className="removed"><h4>Removed tabs</h4>
+                <ul>{removed.map((b, i) => <li key={i}><button title={b.url} onClick={() => chrome.tabs.create({ url: b.url })}><Favicon url={b.url} /><span>{b.title}</span></button></li>)}</ul></section>
+            )}
+            {!rows.length && !removed.length && <p>{query ? 'Nothing matches.' : inArchive ? 'Nothing archived yet.' : `Name a tab group “${space && !space.fixed ? space.name : 'Work'}/Something” and it is saved here.`}</p>}
             {archivedHits > 0 && <button className="link" onClick={() => go('archive')}>{archivedHits} more in the archive</button>}
             {!data.fileAccess && !query && (
               <aside><b>Make the browser’s “Delete group” delete the project</b><span>Turn on “Allow access to file URLs” for this extension. Until then, a deleted group is kept.</span>
