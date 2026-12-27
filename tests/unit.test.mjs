@@ -57,8 +57,8 @@ test('a half-written log is read up to the break', () => {
   assert.ok(parseLog(bytes.subarray(0, bytes.length - 11)).length > 0);
   assert.deepEqual(parseLog(new Uint8Array(5)), []);
 });
-test('drawn icons stay out of group titles', () => {
-  assert.equal(groupTitle({ name: 'Work', icon: 'icon:briefcase' }, 'X'), 'Work · X');
+test('a drawn icon is an emoji in group titles', () => {
+  assert.equal(groupTitle({ name: 'Work', icon: 'icon:briefcase', sign: '💼' }, 'X'), '💼 Work · X');
   assert.equal(groupTitle({ name: 'Work', icon: '💼' }, 'X'), '💼 Work · X');
 });
 

@@ -2,6 +2,7 @@ import { Fragment, useEffect, useState } from 'react';
 import { COLORS, isDrawn } from '../text.js';
 import { Drawing, EMOJI, SpaceIcon, loadIcons } from './icons.jsx';
 import { PICKS, findIcons } from './picks.js';
+import { signOf } from '../signs.js';
 
 // The browser only offers these nine tab-group colours.
 export const HUE = {
@@ -45,7 +46,7 @@ export default function SpaceEditor({ space, count = 0, error, onSave, onCancel,
       </div>
       {kind === 'emoji'
         ? <input className="other" value={isDrawn(icon) ? '' : icon} onChange={(e) => setIcon(e.target.value)} aria-label="Any other emoji" placeholder="Or type any emoji" maxLength={12} />
-        : <p>Drawn icons show here only. Pick an emoji to see it on the tab groups too.</p>}
+        : <p>{isDrawn(icon) ? <>On the tab groups: <b>{signOf(icon)} {name || 'Name'}</b>. </> : ''}Tab groups can only show text, so there an emoji stands for the icon.</p>}
       {error && <p className="error">{error}</p>}
       <div className="buttons">
         <button className="primary">{space.id ? 'Save' : 'Create'}</button>

@@ -15,7 +15,7 @@ const openReal = async () => {
   let t; for (let i = 0; i < 100 && !(t = await find()); i++) await wait(20);
   if (!t) throw new Error('the popup did not open');
   tid = t.targetId; sess = (await L.c.send('Target.attachToTarget', { targetId: tid, flatten: true })).sessionId;
-  for (let i = 0; i < 300; i++) { if ((await lim(ev(`document.querySelectorAll('.row').length`), 2000)) > 0) break; await wait(15); }
+  for (let i = 0; i < 300; i++) { if ((await lim(ev(`performance.getEntriesByName('ready').length`), 2000)) > 0) break; await wait(15); }
 };
 const ev = async (expression) => { const r = await lim(L.c.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }, sess)); return r?.result ? r.result.value : r; };
 const mouse = async (sel, wiggle = 0) => {
@@ -32,13 +32,36 @@ let bad = 0;
 const ck = (n, ok, x) => { if (!ok) bad++; console.log(ok ? 'PASS' : 'FAIL', n, ok ? '' : JSON.stringify(x)); };
 const isOpen = () => L.h(async () => (await chrome.tabGroups.query({})).some((g) => g.title.endsWith('A')));
 const until = async (f, want) => { for (let i = 0; i < 50; i++) { if ((await f()) === want) return true; await wait(100); } return false; };
-const again = async () => { if (!(await find())) await openReal(); };
+const again = async () => {
+  const t = await find();
+  if (!t) return openReal();
+  if (t.targetId !== tid) { tid = t.targetId; sess = (await L.c.send('Target.attachToTarget', { targetId: tid, flatten: true })).sessionId; } // it came back by itself
+};
 const log = [];
 for (let k = 0; k < 6; k++) {
   await again(); await mouse(`g.querySelector('.label')`, k % 5); log.push(await until(isOpen, false)); await wait(500);
   await again(); await mouse(`g.querySelector('.label')`, k % 5); log.push(await until(isOpen, true)); await wait(700);
 }
 ck('closing and opening a group six times, also with an unsteady hand', log.every(Boolean), log);
+
+
+// A click opens or closes a group in place: the popup stays, and so does the tab that is showing.
+const front = () => L.h(async () => (await chrome.tabs.query({ active: true, lastFocusedWindow: true }))[0].url);
+const shows = async (want) => { for (let i = 0; i < 60; i++) { if (new RegExp(want).test(await rows())) return true; await wait(100); } return false; };
+await again(); if (await isOpen()) { await mouse(`g.querySelector('.label')`); await until(isOpen, false); await wait(500); }
+await again(); const [popup, tab] = [tid, await front()];
+await mouse(`g.querySelector('.label')`); ck('opening a group shows it open', (await until(isOpen, true)) && (await shows('A\\+')), await rows()); await wait(1200);
+ck('…the popup stays, and so does the tab that was showing', (await find())?.targetId === popup && (await front()) === tab, [popup, await find(), tab, await front()]);
+await mouse(`g.querySelector('.label')`); await until(isOpen, false); await wait(1200);
+ck('closing it leaves the popup too', (await find())?.targetId === popup && /A-/.test(await rows()), await rows());
+await mouse(`g.querySelector('.label')`); await until(isOpen, true); await wait(1200);
+await L.h(async () => { const g = (await chrome.tabGroups.query({})).find((g) => g.title.endsWith('A')); await chrome.tabs.update((await chrome.tabs.query({ groupId: g.id }))[0].id, { active: true }); }); await wait(800);
+ck('(the browser closes the popup when another tab shows)', !(await find()));
+await again(); await mouse(`g.querySelector('.label')`); await until(isOpen, false); await wait(2000);
+ck('closing the group that is showing: the popup comes back', !!(await find()), 'gone');
+await again(); ck('…with the group closed', await shows('A-'), await rows());
+await mouse(`g.querySelector('.more')`); await wait(300); await ev(`[...document.querySelectorAll('.menu button')].find(b=>/go to it/i.test(b.textContent)).click()`); await until(isOpen, true); await wait(1500);
+ck('"Open and go to it" goes there, and closes the popup', /Work\/A\/1/.test(await front()) && !(await find()), [await front(), await find()]);
 
 const at = (name) => ev(`(()=>{const r=[...document.querySelectorAll('.row')].find(e=>e.querySelector('b').textContent==='${name}').getBoundingClientRect();return{x:r.x+60,y:r.y,h:r.height}})()`);
 const m = (type, x, y, o) => L.c.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: 1, clickCount: 1, ...o }, sess);

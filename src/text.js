@@ -29,17 +29,19 @@ export function parseTitle(title, spaces = []) {
   const m = title.trim().match(/^(.*?)\s*(?:\/|·)\s*(.*)$/);
   if (!m || !m[1]) return { space: UNSORTED, name: (m ? m[2] : title).trim() };
   const raw = m[1].trim();
-  const known = spaces.find((s) => [s.name, `${s.icon} ${s.name}`].some((n) => fold(n) === fold(raw)));
+  const known = spaces.find((s) => [s.name, `${s.sign || s.icon} ${s.name}`].some((n) => fold(n) === fold(raw)));
   const bare = raw.replace(/^\p{Extended_Pictographic}[\p{Extended_Pictographic}\p{Emoji_Modifier}\u200d\ufe0f]*\s*/u, '');
   return { space: known?.name || bare || raw, name: m[2].trim() };
 }
 
-/** Drawn icons are stored as "icon:name". A group title is plain text, so only emoji can appear in it. */
+/** Drawn icons are stored as "icon:name". A group title is plain text, so there an emoji (`sign`, see signs.js) stands for it. */
 export const isDrawn = (icon) => /^icon:/.test(icon || '');
 
-export const groupTitle = (space, name) =>
-  space.name === UNSORTED ? (/[/·]/.test(name) ? `${UNSORTED} · ${name}` : name) : // or its first part would read as a workspace
-    `${space.icon && !isDrawn(space.icon) ? space.icon + ' ' : ''}${space.name} · ${name}`;
+export function groupTitle(space, name) {
+  if (space.name === UNSORTED) return /[/·]/.test(name) ? `${UNSORTED} · ${name}` : name; // or its first part would read as a workspace
+  const sign = isDrawn(space.icon) ? space.sign : space.icon;
+  return `${sign ? sign + ' ' : ''}${space.name} · ${name}`;
+}
 
 /** Which projects match, and through which page. Names and titles win over page text. */
 export function search(projects, query, words) {

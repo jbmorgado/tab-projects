@@ -10,7 +10,7 @@ export const Favicon = ({ url }) => <img className="fav" alt="" draggable={false
 
 /** A project, drawn as the tab group it is: a coloured group label (filled while it is open), then its tabs. */
 export default function Group({ project: p, node, name: label = p.name, space, showSpace, selected, innerRef }) {
-  const { send, onOpen, onClose, spaces } = useContext(Tree);
+  const { send, onOpen, onClose, onGo, spaces } = useContext(Tree);
   const [expanded, setExpanded] = useState(false);
   const [mode, setMode] = useState(''); // '', 'menu' or 'edit'
   const [name, setName] = useState(p.name);
@@ -26,17 +26,17 @@ export default function Group({ project: p, node, name: label = p.name, space, s
     <div ref={innerRef} className={`group ${p.archived ? 'archived' : isOpen ? 'open' : 'closed'} ${expanded || mode ? 'expanded' : ''} ${selected ? 'selected' : ''}`}
       style={{ '--hue': HUE[space.color], '--on': DARK_TEXT.includes(space.color) ? '#1d2024' : '#fff' }}>
       <div className="head">
-        <button className="caret" aria-label={`${expanded ? 'Hide' : 'Show'} tabs of ${p.name}`} aria-expanded={expanded} onClick={() => setExpanded(!expanded)}><ChevronRight size={14} /></button>
-        <button className="label" title={isOpen ? 'Open now. Click to save and close it' : 'Open this group'} onClick={() => (isOpen ? onClose(p) : onOpen(p, p.hit?.url))}>
+        <button className="caret" data-key={`tabs ${p.id}`} aria-label={`${expanded ? 'Hide' : 'Show'} tabs of ${p.name}`} aria-expanded={expanded} onClick={() => setExpanded(!expanded)}><ChevronRight size={14} /></button>
+        <button className="label" data-key={`${isOpen ? 'close' : 'open'} ${p.id}`} title={isOpen ? 'Open now. Click to save and close it' : 'Open this group in the tab strip'} onClick={() => (isOpen ? onClose(p) : onOpen(p))}>
           <span>{showSpace && <SpaceIcon icon={space.icon} size={12} />}<b>{label}</b></span></button>
         {!expanded && <span className="stack">{p.pages.slice(0, 5).map((b, i) => <Favicon key={i} url={b.url} />)}</span>}
         <span className="n">{count}</span>
-        <button className="more" aria-label={`More for ${p.name}`} aria-expanded={!!mode} onClick={() => setMode(mode ? '' : 'menu')}><MoreHorizontal size={15} /></button>
+        <button className="more" data-key={`more ${p.id}`} aria-label={`More for ${p.name}`} aria-expanded={!!mode} onClick={() => setMode(mode ? '' : 'menu')}><MoreHorizontal size={15} /></button>
       </div>
-      {p.hit && !expanded && <button className="hit" onClick={() => onOpen(p, p.hit.url)}>{p.inText ? 'In the text of ' : 'Tab: '}{p.hit.title}</button>}
+      {p.hit && !expanded && <button className="hit" onClick={() => onGo(p, p.hit.url)}>{p.inText ? 'In the text of ' : 'Tab: '}{p.hit.title}</button>}
       {mode === 'menu' && (
         <div className="menu">
-          {isOpen && <button onClick={() => onOpen(p)}>Switch to it</button>}
+          <button onClick={() => onGo(p)}>{isOpen ? 'Go to it' : 'Open and go to it'}</button>
           {p.archived ? <button onClick={() => run('restore')}>Restore</button> : <>
             <button onClick={edit}>Rename or move</button>
             <button onClick={() => run('archive')}>Archive</button></>}
@@ -50,7 +50,7 @@ export default function Group({ project: p, node, name: label = p.name, space, s
           <button className="primary">Save</button>
         </form>
       )}
-      {expanded && <ul>{p.pages.map((b, i) => <li key={i}><button title={b.url} onClick={() => onOpen(p, b.url)}><Favicon url={b.url} /><span>{b.title}</span></button></li>)}</ul>}
+      {expanded && <ul>{p.pages.map((b, i) => <li key={i}><button title={b.url} onClick={() => onGo(p, b.url)}><Favicon url={b.url} /><span>{b.title}</span></button></li>)}</ul>}
     </div>
   );
 }

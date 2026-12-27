@@ -1,8 +1,9 @@
 // A named tab group mirrors the bookmark folder Other Bookmarks/Projects/<Workspace>/<Project>. The browser's own sync
 // carries the bookmarks to other computers, and their changes come back to the open groups from there (see merge.js).
-import { COLORS, STYLE_TITLE, UNSORTED, fold, groupTitle, isStyle, keywords, parseTitle, pickOther, readStyle, styleUrl, wordsKey } from './text.js';
+import { COLORS, STYLE_TITLE, UNSORTED, fold, groupTitle, isDrawn, isStyle, keywords, parseTitle, pickOther, readStyle, styleUrl, wordsKey } from './text.js';
 import { plan } from './merge.js';
 import { ARCHIVE, TRASH, readList } from './list.js';
+import { signOf } from './signs.js';
 import { tidyName } from './tree.js';
 import { baseline, checkDeleted, note } from './savedGroups.js';
 
@@ -89,7 +90,8 @@ async function readSpaces() {
   const folders = (await subfolders((await root()).id)).filter((f) => f.title !== TRASH && f.title !== ARCHIVE);
   return Promise.all(folders.map(async (f) => {
     const style = (await bookmarks.getChildren(f.id)).find((b) => isStyle(b.url));
-    return { id: f.id, name: f.title, fixed: f.title === UNSORTED, ...readStyle(style?.url, f.title) };
+    const look = readStyle(style?.url, f.title);
+    return { id: f.id, name: f.title, fixed: f.title === UNSORTED, ...look, sign: isDrawn(look.icon) ? signOf(look.icon) : '' };
   }));
 }
 async function saveStyle(id, style) {
@@ -669,7 +671,8 @@ async function pruneWords() {
 
 const list = async () => readList((await root()).id);
 
-async function open({ id, url }) {
+/** With `stay` the browser stays on the tab it is on. Showing another one would close the popup. */
+async function open({ id, url, stay }) {
   await restore({ id }); // opening an archived project makes it a normal one again
   const l = await links();
   let g = openGroupOf(l, id);
@@ -694,6 +697,7 @@ async function open({ id, url }) {
     const { title } = await tabGroups.get(g);
     await storage.local.set({ [RECORD + id]: { title, items: pages.map((b) => ({ b: b.id, u: b.url })) } });
   }
+  if (stay) return;
   const target = ts.find((t) => t.url === url) || ts[0];
   const { windowId } = await tabs.update(target.id, { active: true });
   await chrome.windows.update(windowId, { focused: true });
@@ -712,11 +716,19 @@ async function closeGroup(groupId) {
   await tabs.remove(ts.map((t) => t.id));
 }
 
-async function store({ id }) {
+async function store({ id, stay }) {
   const g = openGroupOf(await links(), id);
   if (g == null) return;
   await sync(g);
+  const showing = stay && (await tabs.query({ groupId: g, active: true })).length > 0;
   await closeGroup(g);
+  if (showing) reopenPopup();
+}
+/** Closing the tab that is showing makes the browser show another, and close the popup. Bring it back. */
+async function reopenPopup() {
+  const there = async () => (await chrome.runtime.getContexts({ contextTypes: ['POPUP'] })).length > 0;
+  for (let i = 0; i < 20 && (await there()); i++) await new Promise((r) => setTimeout(r, 25));
+  if (!(await there())) await chrome.action.openPopup().catch(() => {}); // older browsers can't
 }
 
 async function archive({ id }) {

@@ -2,7 +2,7 @@
 
 An extension for Brave and Chrome. A named tab group saves itself as a bookmark folder:
 `Other Bookmarks/Projects/<Workspace>/<Project>`. Name a group `Work/Something` to start one, or `Work/Trips/Ferry` to put it in a folder.
-Folders exist in the plugin only: in the bookmarks that is one folder called `Trips/Ferry`. Click a project to open it, and click it again to save and close it. Drop a project on another to put it inside. Drag projects, or use Alt+↑ and Alt+↓,
+Folders exist in the plugin only: in the bookmarks that is one folder called `Trips/Ferry`. Click a project to open it in the tab strip, and click it again to save and close it; the plugin stays open. Enter, or “Go to it” under ⋯, opens it and goes there. Drop a project on another to put it inside. Drag projects, or use Alt+↑ and Alt+↓,
 to order them, and workspaces the same way (by their heading, or their icon on the left). The order is that of the bookmark
 folders; Unsorted is always last.
 
@@ -18,6 +18,18 @@ folders; Unsorted is always last.
 Every change to a named group is saved about a second later, and a check once a minute catches anything missed. Because a
 browser that has just started can take over a minute to write bookmarks to disk, the last five minutes are also kept in the
 extension's own storage and put back after a crash.
+
+## Opening quickly
+
+macOS gives a popup that isn't on screen yet very little processor time. So the page first shows a picture of the list as it last
+was (`picture.js`, `boot.js`), and the app starts behind it; clicks and typing in between are passed on. `npm run test:speed`
+measures it. The last 30 real openings are in the popup's `localStorage`, under `openings`.
+
+## Tab strip
+
+- A group title is plain text, so a drawn workspace icon appears there as the emoji closest to it (`src/signs.js`).
+- An extension can't change how a group's label is drawn. Brave tints it; for Chrome's solid label, set
+  `brave://flags/#brave-horizontal-tabs-update` to Disabled.
 
 ## Several computers
 
