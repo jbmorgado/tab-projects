@@ -2,17 +2,19 @@
 // carries the bookmarks to other computers, and their changes come back to the open groups from there (see merge.js).
 import { COLORS, STYLE_TITLE, UNSORTED, fold, groupTitle, isDrawn, isStyle, keywords, parseTitle, pickOther, readStyle, styleUrl, wordsKey } from './text.js';
 import { plan } from './merge.js';
-import { ARCHIVE, TRASH, readList } from './list.js';
+import { ARCHIVE, DELETED, TRASH, isSpace, readList } from './list.js';
 import { signOf } from './signs.js';
 import { tidyName } from './tree.js';
 import { baseline, checkDeleted, note } from './savedGroups.js';
 
 const ROOT = 'Projects';
-const WAIT = 1000;
+const WAIT = 1000; // a save waits for this long a pause in the changes
+const LATEST = 5000; // but not longer than this: some pages change their address every second, for as long as they are open
 const DAY = 864e5;
 
 const { bookmarks, tabs, tabGroups, storage } = chrome;
 const timers = {};
+const since = {}; // groupId -> when the first change that isn't saved yet was seen
 const live = {}; // groupId -> Promise<Map<tabId, {url,title}>>, for changes made just before a close
 const closing = new Set(); // groups this extension is closing itself: already saved, or being deleted
 const known = {}; // tabId -> groupId, so the group a tab LEFT is refreshed too
@@ -76,6 +78,7 @@ const openGroupOf = (l, folderId) => {
 };
 
 const archiveRoot = async () => ensureFolder((await root()).id, ARCHIVE);
+const deletedRoot = async () => ensureFolder((await root()).id, DELETED);
 /** The project folder, its workspace folder, and whether it sits in the archive. */
 async function locate(id) {
   const [project] = await bookmarks.get(id);
@@ -87,7 +90,7 @@ async function locate(id) {
 
 const listSpaces = () => remembered('spaces', readSpaces);
 async function readSpaces() {
-  const folders = (await subfolders((await root()).id)).filter((f) => f.title !== TRASH && f.title !== ARCHIVE);
+  const folders = (await subfolders((await root()).id)).filter(isSpace);
   return Promise.all(folders.map(async (f) => {
     const style = (await bookmarks.getChildren(f.id)).find((b) => isStyle(b.url));
     const look = readStyle(style?.url, f.title);
@@ -128,7 +131,7 @@ async function ensureSpace(name) {
 async function saveSpace({ id, name, color, icon }) {
   name = name.trim();
   if (!name) throw new Error('Give the workspace a name.');
-  if (/[/·]/.test(name) || name === TRASH || name === ARCHIVE) throw new Error('That name can’t be used. Avoid “/” and “·”.');
+  if (/[/·]/.test(name) || !isSpace({ title: name })) throw new Error('That name can’t be used. Avoid “/” and “·”.');
   const spaces = await listSpaces();
   if (spaces.some((s) => s.id !== id && fold(s.name) === fold(name))) throw new Error(`“${name}” already exists.`);
   const current = spaces.find((s) => s.id === id);
@@ -139,6 +142,10 @@ async function saveSpace({ id, name, color, icon }) {
     // Archived projects follow the new name, so they still restore to this workspace.
     const archived = (await subfolders((await archiveRoot()).id)).find((f) => f.title === current.name);
     if (archived) await bookmarks.update(archived.id, { title: name });
+    for (const f of await subfolders((await deletedRoot()).id)) {
+      const was = parseTitle(f.title, spaces);
+      if (was.space === current.name) await bookmarks.update(f.id, { title: groupTitle({ name }, was.name) });
+    }
   }
   await saveStyle(id, { color: COLORS.includes(color) ? color : 'blue', icon: (icon || '').trim() });
   await refreshGroups();
@@ -157,9 +164,9 @@ async function removeSpace(id) {
   await refreshGroups();
 }
 
-async function moveProject(p, parentId) {
+async function moveProject(p, parentId, name = p.title) {
   await storage.local.remove(BACKUP + p.id);
-  const title = await freeName(parentId, p.title);
+  const title = await freeName(parentId, name);
   if (title !== p.title) await bookmarks.update(p.id, { title });
   await bookmarks.move(p.id, { parentId });
 }
@@ -220,8 +227,10 @@ async function linkGroup(g, list) {
 
   if (node && !spaceOf(node.parentId)) {
     const [parent] = await bookmarks.get(node.parentId).catch(() => []);
-    if (parent?.parentId === (await archiveRoot()).id) { // archived on another computer
+    const deleted = parent?.title === DELETED && parent.parentId === (await root()).id;
+    if (deleted || parent?.parentId === (await archiveRoot()).id) { // on another computer
       await reconcile({ id, rec, list, pages: await pagesOf(id), group: null });
+      if (deleted) await justDeleted(id);
       await closeGroup(g.id);
       return null;
     }
@@ -229,8 +238,8 @@ async function linkGroup(g, list) {
   if (!node) {
     const space = spaces.find((s) => s.name === parsed.space);
     const twin = space && (await subfolders(space.id)).find((b) => b.title === parsed.name && !taken.includes(b.id));
-    if (!twin && rec && sameTabs(rec, list, true)) { // deleted on another computer
-      await keepForUndo({ name: parsed.name, space: parsed.space, archived: false, pages: list.map(({ title, url }) => ({ title, url })) });
+    if (!twin && rec && sameTabs(rec, list, true)) { // its folder was deleted for good, on another computer or by hand
+      await justDeleted(await keepDeleted({ name: parsed.name, space: parsed.space, pages: list }));
       await storage.local.remove([RECORD + id, BACKUP + id]);
       await closeGroup(g.id);
       return null;
@@ -451,14 +460,16 @@ function logProblem(text) {
 function soon(groupId) {
   if (groupId == null || groupId < 0) return;
   clearTimeout(timers[groupId]);
+  since[groupId] ??= Date.now();
   timers[groupId] = setTimeout(() => {
     delete timers[groupId];
+    delete since[groupId];
     serial(() => sync(groupId)).then(() => delete failures[groupId], (e) => {
       logProblem(`save: ${e.message}`);
       failures[groupId] = (failures[groupId] || 0) + 1;
       if (failures[groupId] < 5) soon(groupId); // the browser refuses changes while a tab is being dragged, for example
     });
-  }, WAIT);
+  }, Math.max(0, Math.min(WAIT, since[groupId] + LATEST - Date.now())));
 }
 /** Every named group, not only the ones already saved, so a missed new group is caught too. */
 const recheckAll = async () => { for (const g of await tabGroups.query({})) if (g.title.trim() && !(g.id in timers)) soon(g.id); };
@@ -605,6 +616,7 @@ tabGroups.onRemoved.addListener((g) => {
   const last = live[g.id];
   clearTimeout(timers[g.id]);
   delete timers[g.id];
+  delete since[g.id];
   delete live[g.id];
   delete synced[g.id];
   if (closing.delete(g.id)) return;
@@ -710,6 +722,7 @@ async function closeGroup(groupId) {
   await storage.session.remove('closed'); // the "just closed" notice is only for groups closed in the browser
   clearTimeout(timers[groupId]);
   delete timers[groupId];
+  delete since[groupId];
   const ts = await tabs.query({ groupId });
   if ((await tabs.query({})).length === ts.length) await tabs.create({}); // keep the window alive
   closing.add(groupId);
@@ -739,39 +752,70 @@ async function archive({ id }) {
   await moveProject(project, (await ensureFolder((await archiveRoot()).id, space.title)).id);
 }
 
-async function restore({ id }) {
+/** Back from the archive, or from the deleted projects. */
+async function restore({ id, toArchive }) {
   const { project, space, archived } = await locate(id);
+  if (await isDeleted(project)) {
+    const was = parseTitle(project.title, await listSpaces());
+    const home = toArchive ? await ensureFolder((await archiveRoot()).id, was.space) : await ensureSpace(was.space);
+    await moveProject(project, home.id, was.name);
+    return;
+  }
   if (!archived) return;
   await moveProject(project, (await ensureSpace(space.title)).id);
   if (!(await bookmarks.getChildren(space.id)).length) await change(bookmarks.remove(space.id));
 }
 
-/** Delete for good, from the bookmarks too. The last 10 are kept in extension storage for Undo. */
+// Deleted projects are kept in a folder of their own, so they reach the other computers too: the last 50.
+const isDeleted = async (node) => node.parentId === (await deletedRoot()).id;
+/** Offer Undo for it, for ten minutes (see list.js). */
+const justDeleted = (id, archived = false) => storage.local.set({ lastDeleted: { id, archived, at: Date.now() } });
+
 async function remove({ id }) {
-  const { project: p, space, archived } = await locate(id);
+  const { project, space, archived } = await locate(id);
+  if (await isDeleted(project)) return;
   const g = openGroupOf(await links(), id);
-  if (g != null) await sync(g);
-  const pages = (await pagesOf(id)).map(({ title, url }) => ({ title, url }));
-  await keepForUndo({ name: p.title, space: space.title, archived, pages });
-  if (g != null) await closeGroup(g);
-  await bookmarks.removeTree(id);
+  if (g != null) { await sync(g); await closeGroup(g); }
+  const { id: parentId } = await deletedRoot();
+  const [{ title }] = await bookmarks.get(id); // saving may just have renamed it
+  await bookmarks.update(id, { title: groupTitle({ name: space.title }, title) });
+  await bookmarks.move(id, { parentId, index: 0 });
   await storage.local.remove([BACKUP + id, RECORD + id]);
+  await justDeleted(id, archived);
+  await dropOldest(parentId);
   await pruneWords();
 }
-
-async function keepForUndo(project) {
-  const { deleted = [] } = await storage.local.get('deleted');
-  await storage.local.set({ deleted: [{ at: Date.now(), ...project }, ...deleted].slice(0, 10) });
+async function dropOldest(parentId) {
+  for (const f of (await subfolders(parentId)).slice(50)) await bookmarks.removeTree(f.id);
+}
+/** Add a project to the deleted ones when only its tabs are left. */
+async function keepDeleted({ name, space, pages }) {
+  const { id: parentId } = await deletedRoot();
+  const f = await bookmarks.create({ parentId, index: 0, title: groupTitle({ name: space }, name) });
+  for (const { title, url } of pages) await bookmarks.create({ parentId: f.id, title: title || url, url });
+  await dropOldest(parentId);
+  return f.id;
 }
 
 async function undo() {
-  const { deleted = [] } = await storage.local.get('deleted');
-  const [d, ...rest] = deleted;
-  if (!d) return;
-  const space = d.archived ? await ensureFolder((await archiveRoot()).id, d.space) : await ensureSpace(d.space);
-  const f = await bookmarks.create({ parentId: space.id, title: await freeName(space.id, d.name) });
-  for (const b of d.pages) await bookmarks.create({ parentId: f.id, ...b });
-  await storage.local.set({ deleted: rest });
+  const { lastDeleted: d } = await storage.local.get('lastDeleted');
+  await storage.local.remove('lastDeleted');
+  const [f] = d ? await bookmarks.get(d.id).catch(() => []) : [];
+  if (f && (await isDeleted(f))) await restore({ id: d.id, toArchive: d.archived });
+}
+
+/** Delete for good: one deleted project or tab, or without an id all of them. Never anything that wasn't deleted before. */
+async function purge({ id }) {
+  const top = (await root()).id;
+  const bins = (await subfolders(top)).filter((f) => f.title === TRASH || f.title === DELETED).map((f) => f.id);
+  const nodes = id ? await bookmarks.get(id) : (await Promise.all(bins.map((b) => bookmarks.getChildren(b)))).flat();
+  for (const n of nodes) if (bins.includes(n.parentId)) await (n.url ? bookmarks.remove(n.id) : bookmarks.removeTree(n.id));
+}
+/** Up to 0.9 the last 10 were kept in this browser only. */
+async function moveOldDeleted() {
+  const { deleted } = await storage.local.get('deleted');
+  for (const d of [...(deleted || [])].reverse()) await keepDeleted(d);
+  await storage.local.remove('deleted');
 }
 
 /**
@@ -809,7 +853,7 @@ async function placeSpace({ id, before }) {
 const editProject = ({ id, name, spaceId }) => place({ items: [{ id, name }], spaceId });
 
 // Opening the popup also looks for groups that were missed, instead of leaving them to the next minute's check.
-const commands = { list: () => { recheckAll(); }, open, store, archive, restore, remove, undo, editProject, place, placeSpace, saveSpace, removeSpace: ({ id }) => removeSpace(id) };
+const commands = { list: () => { recheckAll(); }, open, store, archive, restore, remove, purge, undo, editProject, place, placeSpace, saveSpace, removeSpace: ({ id }) => removeSpace(id) };
 chrome.runtime.onMessage.addListener((m, _, reply) => {
   serial(async () => {
     await commands[m.cmd](m.args || {});
@@ -825,6 +869,7 @@ function startSoon(delay = 500) {
   starting ??= setTimeout(() => serial(async () => {
     if ((await storage.session.get('started')).started) return;
     await moveOldStyles();
+    await moveOldDeleted();
     if (!reloaded) await restoreBackups();
     await storage.session.set({ started: true });
     await recheckAll();

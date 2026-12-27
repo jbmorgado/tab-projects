@@ -1,6 +1,6 @@
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { Archive, ChevronRight, Layers, Pencil, Plus, Search } from 'lucide-react';
+import { Archive, ChevronRight, Layers, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
 import { readList } from '../list.js';
 import { fold, search } from '../text.js';
 import { applied, drop, dropSpace, inside, ordered, tree } from '../tree.js';
@@ -22,11 +22,13 @@ export default function App({ typed, scrolled }) {
   const [data, setData] = useState(() => kept('list', null));
   const [words, setWords] = useState(null); // the words of every page: a lot, so only read for a search
   const [query, setQuery] = useState(typed);
-  const [view, setView] = useState(() => kept('view', 'all')); // a workspace id, "all" or "archive"
+  const [view, setView] = useState(() => kept('view', 'all')); // a workspace id, "all", "archive" or "deleted"
   const [folded, setFolded] = useState(() => new Set(kept('folded', [])));
   const [editing, setEditing] = useState(null); // a workspace, or {} for a new one
   const [selected, setSelected] = useState(0);
   const [error, setError] = useState('');
+  const [sure, setSure] = useState(false); // asked to empty the deleted ones
+  const [unpinned, setUnpinned] = useState(() => kept('unpinned', false));
   const current = useRef(null);
   const box = useRef(null);
 
@@ -58,17 +60,20 @@ export default function App({ typed, scrolled }) {
       if (busy.current || dragging.current) again(); else show(d);
     };
     const again = () => { clearTimeout(timer); timer = setTimeout(look, 120); }; // changes come in bursts
-    const stored = (c) => (c.links || c.closed || c.deleted) && again();
+    const stored = (c) => (c.links || c.closed || c.lastDeleted) && again();
     const { bookmarks: b, tabGroups: g, storage: s } = chrome;
     const events = [b.onCreated, b.onRemoved, b.onChanged, b.onMoved, g.onCreated, g.onRemoved, g.onUpdated];
     for (const e of events) e.addListener(again);
     s.onChanged.addListener(stored);
     return () => { gone = true; clearTimeout(timer); for (const e of events) e.removeListener(again); s.onChanged.removeListener(stored); };
   }, [rootId]);
+  // An icon that isn't on the toolbar slides into it before the popup opens: about 340 ms instead of 110. Only a person can pin it.
+  const tip = (on) => { setUnpinned(on); keep('unpinned', on); };
+  useEffect(() => { if (!kept('noPinTip', false)) chrome.action.getUserSettings().then((s) => tip(!s.isOnToolbar), () => {}); }, []);
   useEffect(() => { if (query && !words) chrome.storage.local.get(null).then(setWords); }, [query]);
   useEffect(() => { current.current?.scrollIntoView({ block: 'nearest' }); }, [selected]);
 
-  const go = (id) => { setView(id); setEditing(null); setSelected(0); setError(''); keep('view', id); };
+  const go = (id) => { setView(id); setEditing(null); setSelected(0); setError(''); setSure(false); keep('view', id); };
   const { drag, target, begin } = useDragging((target, dragged) => dropOn(target, dragged));
   dragging.current = !!drag;
   // While something is dragged, everything is drawn as it would be after letting go.
@@ -83,11 +88,13 @@ export default function App({ typed, scrolled }) {
   }, [data, drag, target]);
   const space = spaces.find((s) => s.id === view);
   const inArchive = view === 'archive';
+  const inDeleted = view === 'deleted';
   const spaceOf = (p) => spaces.find((s) => s.name === p.space) || { name: p.space, color: 'grey', icon: '' };
 
-  // A search looks in every workspace; the archive is only searched while it is showing. Its results are a plain list.
+  // A search looks in every workspace; the archive and what was deleted only while they are showing. Its results are a plain list.
   // Otherwise: workspaces, with their folders and projects inside, in the order the user gave them.
   const { found, sections, rows, archivedHits } = useMemo(() => {
+    if (inDeleted) { const found = search(data?.deleted || [], query, {}); return { found, sections: [], rows: found, archivedHits: 0 }; }
     const hits = search(projects, query, words || {});
     const shown = hits.filter((p) => p.archived === inArchive);
     const archivedHits = query && !inArchive ? hits.filter((p) => p.archived).length : 0;
@@ -96,9 +103,9 @@ export default function App({ typed, scrolled }) {
     const sections = homes.map((s) => ({ space: s, nodes: tree(shown.filter((p) => p.spaceId === s.id)) }));
     const visible = (id, nodes) => nodes.flatMap((n) => [...(n.project ? [n.project] : []), ...(!n.project && folded.has(`${id}/${n.path}`) ? [] : visible(id, n.kids))]);
     return { found: [], sections, rows: sections.flatMap((s) => (!space && folded.has(`${s.space.id}/`) ? [] : visible(s.space.id, s.nodes))), archivedHits };
-  }, [projects, query, words, view, spaces, folded]);
+  }, [projects, data?.deleted, query, words, view, spaces, folded]);
   // Links taken out of projects, by closing a tab or because another computer's version won.
-  const removed = !inArchive ? [] : (data?.removed || []).filter((b) => fold(query).split(/\s+/).every((t) => fold(`${b.title} ${b.url}`).includes(t)));
+  const removed = !inDeleted ? [] : (data?.removed || []).filter((b) => fold(query).split(/\s+/).every((t) => fold(`${b.title} ${b.url}`).includes(t)));
   const active = rows[Math.min(selected, rows.length - 1)];
 
   const back = (ok) => ok || readList(rootId).then(show); // to how it really is
@@ -108,7 +115,7 @@ export default function App({ typed, scrolled }) {
   const closeProject = (p) => { setData(withGroup(p, null)); send('store', { id: p.id, stay: true }).then(back); };
   /** Open it and go there. The browser closes the popup as soon as another tab shows, so keep the picture for next time first. */
   const goTo = async (p, url) => {
-    if (!p.archived) {
+    if (!p.archived && !p.deleted) {
       const now = withGroup(p, p.groupId ?? 'opening');
       flushSync(() => { setQuery(''); setData(now); }); // never drawn on the screen: undone below, in the same go
       takePicture(document.getElementById('root'));
@@ -179,10 +186,11 @@ export default function App({ typed, scrolled }) {
           <button className="ri add" aria-label="New workspace" title="New workspace" aria-pressed={!!editing && !editing.id} onClick={() => { setError(''); setQuery(''); setEditing({ name: '', color: 'blue', icon: '' }); }}><Plus size={17} /><span>New</span></button>
         </div>
         <Item {...item('archive', 'Archive')}><Archive size={17} /></Item>
+        <Item {...item('deleted', 'Deleted')}><Trash2 size={17} /></Item>
       </nav>
       <div className="body">
         <label className="find"><Search size={16} /><input autoFocus value={query} onKeyDown={onKeyDown} aria-label="Search projects, tabs and pages"
-          placeholder={inArchive ? 'Search the archive' : 'Find a project, tab or words in a page'} onChange={(e) => { setQuery(e.target.value); setSelected(0); setEditing(null); }} /></label>
+          placeholder={inArchive ? 'Search the archive' : inDeleted ? 'Search what was deleted' : 'Find a project, tab or words in a page'} onChange={(e) => { setQuery(e.target.value); setSelected(0); setEditing(null); }} /></label>
         {closed ? (
           <div className="notice"><span>Closed “{closed.name}”</span><button onClick={() => send('remove', { id: closed.id })}>Delete instead</button></div>
         ) : data.undo && (
@@ -196,17 +204,25 @@ export default function App({ typed, scrolled }) {
             onDelete={async (id) => (await send('removeSpace', { id })) && go('all')} /></main>
         ) : (
           <main>
-            {(query || inArchive || space) && <h3>{query ? 'Results' : inArchive ? 'Archive' : space.name}
-              {space && !query && <button className="quiet" aria-label={`Edit ${space.name}`} title="Edit workspace" onClick={() => { setError(''); setEditing(space); }}><Pencil size={13} /></button>}</h3>}
+            {unpinned && !query && (
+              <aside className="pin"><b>Open this three times faster</b><span>Turn on “Pin to toolbar” for this extension. Until then, its icon has to slide in first.</span>
+                <div><button onClick={() => chrome.tabs.create({ url: `chrome://extensions/?id=${chrome.runtime.id}` })}>Open settings</button> <button onClick={() => { keep('noPinTip', true); tip(false); }}>Not now</button></div></aside>
+            )}
+            {(query || inArchive || inDeleted || space) && <h3>{query ? 'Results' : inArchive ? 'Archive' : inDeleted ? 'Deleted' : space.name}
+              {space && !query && <button className="quiet" aria-label={`Edit ${space.name}`} title="Edit workspace" onClick={() => { setError(''); setEditing(space); }}><Pencil size={13} /></button>}
+              {inDeleted && !query && rows.length + removed.length > 0 && (sure
+                ? <span className="sure"><button className="danger" onClick={() => { setSure(false); send('purge'); }}>Delete all for good</button><button onClick={() => setSure(false)}>Cancel</button></span>
+                : <span className="sure"><button onClick={() => setSure(true)}>Empty</button></span>)}</h3>}
             {found.map((p) => <Group key={p.id} project={p} space={spaceOf(p)} showSpace selected={p === active} innerRef={p === active ? current : null} />)}
             {sections.map((s) => (space
               ? <section key={s.space.id} style={{ '--hue': HUE[space.color] }}><Rows nodes={s.nodes} space={s.space} spaceId={s.space.id} /></section>
               : <Space key={s.space.id} {...s} onEdit={inArchive ? null : () => { setError(''); setEditing(s.space); }} />))}
             {removed.length > 0 && (
-              <section className="removed"><h4>Removed tabs</h4>
-                <ul>{removed.map((b, i) => <li key={i}><button title={b.url} onClick={() => chrome.tabs.create({ url: b.url })}><Favicon url={b.url} /><span>{b.title}</span></button></li>)}</ul></section>
+              <section className="removed"><h4>Tabs</h4>
+                <ul>{removed.map((b, i) => <li key={i}><button title={b.url} onClick={() => chrome.tabs.create({ url: b.url })}><Favicon url={b.url} /><span>{b.title}</span></button>
+                  <button className="more" aria-label={`Delete ${b.title} for good`} title="Delete for good" onClick={() => send('purge', { id: b.id })}><X size={13} /></button></li>)}</ul></section>
             )}
-            {!rows.length && !removed.length && <p>{query ? 'Nothing matches.' : inArchive ? 'Nothing archived yet.' : `Name a tab group “${space && !space.fixed ? space.name : 'Work'}/Something” and it is saved here.`}</p>}
+            {!rows.length && !removed.length && <p>{query ? 'Nothing matches.' : inArchive ? 'Nothing archived yet.' : inDeleted ? 'Nothing deleted. The last 50 projects you delete, and the last 200 tabs you close in a project, are kept here.' : `Name a tab group “${space && !space.fixed ? space.name : 'Work'}/Something” and it is saved here.`}</p>}
             {archivedHits > 0 && <button className="link" onClick={() => go('archive')}>{archivedHits} more in the archive</button>}
             {!data.fileAccess && !query && (
               <aside><b>Make the browser’s “Delete group” delete the project</b><span>Turn on “Allow access to file URLs” for this extension. Until then, a deleted group is kept.</span>

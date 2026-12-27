@@ -44,6 +44,17 @@ await reopen(`document.querySelector('.group .more').click()`); ck('a click on �
 await reopen(`document.querySelector('nav [title=Home]').click()`); ck('a click on a workspace too', (await page(`document.querySelector('main h3').textContent`)) === 'Home', await page(rows));
 await page(`document.querySelector('nav [title=All]').click()`); await sleep(500);
 await reopen(`const i=document.querySelector('.find input');i.value='B';`); ck('typing before the app is there becomes a search', (await page(rows.replace('main .row', 'main .group'))).startsWith('B'), await page(rows.replace('main .row', 'main .group')));
+// An icon that isn't on the toolbar first slides into it, which more than triples the time to open.
+const pinned = async (on) => {
+  const { identifier } = await send('Page.addScriptToEvaluateOnNewDocument', { source: `chrome.action.getUserSettings=async()=>({isOnToolbar:${on}})` });
+  await send('Page.reload'); await sleep(2500);
+  await send('Page.removeScriptToEvaluateOnNewDocument', { identifier });
+  return page(`!!document.querySelector('.pin')`);
+};
+ck('no tip about pinning when the icon is pinned', !(await pinned(true)));
+ck('a tip when it is not', await pinned(false)); await shot('pin');
+await page(`document.querySelector('.pin button:last-child').click()`); await sleep(300);
+ck('…that goes away', !(await page(`!!document.querySelector('.pin')`)) && !(await pinned(false)));
 await reopen(`const i=document.querySelector('.find input');i.value='B';i.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));`).catch(() => {}); await sleep(2000);
 v = await L.h(async () => (await chrome.tabs.query({ active: true, lastFocusedWindow: true }))[0].url); ck('…and with Enter, it goes there', /Work\/B\/1/.test(v) && (await groups()) === 'A,B,C', [v, await groups()]);
 console.log(bad ? `${bad} FAILED` : 'ALL PASSED'); L.c.close(); process.exit(bad ? 1 : 0);

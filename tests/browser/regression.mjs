@@ -27,4 +27,13 @@ await L.h(async()=>{const t=await chrome.tabs.create({url:'http://localhost:8799
 await L.c.send('Target.closeTarget',{targetId:pop.targetId});
 console.log('waiting for the extension to go to sleep…');let n=0;while(await L.swAlive()&&n++<30)await sleep(5000);console.log('asleep:',!await L.swAlive());
 await L.h(id=>chrome.tabs.remove(id).then(()=>1),H.ids[2]);await sleep(4000);t=await tree();ck('closing a tab while the extension sleeps is still noticed',t['Home/Garden 2027'].length===1,t['Home/Garden 2027']);
+{ // Each change puts the save off by a second. A page that keeps changing its own address must not put it off forever.
+  const m = await L.mk('Work/Restless', 'blue', ['drift/r', 'calm/1']);
+  await L.h((id) => chrome.tabs.update(id, { active: true }).then(() => 1), m.ids[0]);
+  await sleep(2000);
+  await L.h(async (g) => { const t = await chrome.tabs.create({ url: 'http://localhost:8799/calm/2', active: false }); await chrome.tabs.group({ groupId: g, tabIds: t.id }); }, m.g);
+  await sleep(6000);
+  const n = await L.h(async () => { const f = (await chrome.bookmarks.search({ title: 'Restless' })).find((b) => !b.url); return f ? (await chrome.bookmarks.getChildren(f.id)).map((b) => b.url) : null; });
+  ck('a page that keeps changing its address does not hold up saving', n?.some((u) => u.endsWith('calm/2')), n);
+}
 console.log(bad?`\n${bad} FAILED`:'\nALL PASSED');L.c.close()

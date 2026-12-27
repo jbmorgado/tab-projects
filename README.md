@@ -10,7 +10,9 @@ folders; Unsorted is always last.
 - Keep Developer mode on: the browser disables unpacked extensions, shortcut included, when it is off.
 - Turn on "Allow access to file URLs" in the extension's details. Without it "Delete group" in the tab strip can't be told apart
   from "Close group", and the project is kept.
-- `_Removed` keeps the last 200 links taken out of projects; the Archive view lists the latest 50. `_Archive` holds archived projects.
+- `_Archive` holds archived projects. `_Deleted` keeps the last 50 deleted ones, named `<Workspace> · <Project>`, and `_Removed` the last
+  200 links taken out of projects. The Deleted view lists both, without links that are open or in a project, and can restore them or
+  delete them for good.
 - Page search keeps up to 300 words per project page in the extension's local storage, unencrypted.
 
 ## Saving
@@ -23,13 +25,18 @@ extension's own storage and put back after a crash.
 
 macOS gives a popup that isn't on screen yet very little processor time. So the page first shows a picture of the list as it last
 was (`picture.js`, `boot.js`), and the app starts behind it; clicks and typing in between are passed on. `npm run test:speed`
-measures it. The last 30 real openings are in the popup's `localStorage`, under `openings`.
+measures it from the page on. The last 30 real openings are in the popup's `localStorage`, under `openings`.
+
+Pin the icon: one that isn't on the toolbar slides into it before the popup opens, which made it 340 ms from the key press to the
+window instead of 110. The popup says so once.
 
 ## Tab strip
 
 - A group title is plain text, so a drawn workspace icon appears there as the emoji closest to it (`src/signs.js`).
-- An extension can't change how a group's label is drawn. Brave tints it; for Chrome's solid label, set
-  `brave://flags/#brave-horizontal-tabs-update` to Disabled.
+- An extension can't change how a group's label is drawn. Brave colours the text; for a solid label:
+  - tabs across the top: set `brave://flags/#brave-horizontal-tabs-update` to Disabled;
+  - vertical tabs: turn off "Use tree tabs", or Brave 1.100 crashes at the start, then set `brave://flags/#brave-vertical-tab-migration`
+    to "Force upstream vertical tabs". `TABS=vertical` runs the browser checks with those.
 
 ## Several computers
 

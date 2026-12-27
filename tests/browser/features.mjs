@@ -7,7 +7,7 @@ const ck = (n, ok, x) => { if (!ok) bad++; console.log(ok ? 'PASS' : 'FAIL', n, 
 const short = (u) => u.replace(/.*8799\//, '');
 const tree = () => L.h(async () => {
   const f = (await chrome.bookmarks.getChildren('2')).find((b) => b.title === 'Projects'); const o = {};
-  for (const a of (await chrome.bookmarks.getSubTree(f.id))[0].children) { const add = (pre, a) => { o[pre + a.title] = null; for (const p of a.children) if (!p.url) o[pre + a.title + '/' + p.title] = p.children.map((b) => b.url.replace(/.*8799\//, '')); }; if (a.title === '_Archive') a.children.forEach((x) => add('_Archive/', x)); else add('', a); }
+  for (const a of (await chrome.bookmarks.getSubTree(f.id))[0].children) { if (a.title === '_Deleted') continue; const add = (pre, a) => { o[pre + a.title] = null; for (const p of a.children) if (!p.url) o[pre + a.title + '/' + p.title] = p.children.map((b) => b.url.replace(/.*8799\//, '')); }; if (a.title === '_Archive') a.children.forEach((x) => add('_Archive/', x)); else add('', a); }
   return o;
 });
 const groups = () => L.h(async () => Object.fromEntries((await chrome.tabGroups.query({})).map((g) => [g.title, g.color])));
@@ -39,7 +39,7 @@ const native = async (group, item) => {
   }
   for (let i = 0; i < 15 && !ax('dump', `group ${group} - `).includes('AXTabGroup'); i++) await sleep(2000);
   for (let i = 0; i < 6 && group in (await groups()); i++) {
-    ax('act', `group ${group} - `, 'AXShowMenu', 'AXTabGroup'); await sleep(1500);
+    ax('act', `group ${group} - `, process.env.TABS === 'vertical' ? 'rightclick' : 'AXShowMenu', 'AXTabGroup'); await sleep(1500);
     ax('act', item, 'AXPress', 'AXButton'); await sleep(1500);
     if (item === 'Delete group') { ax('act', 'Delete Group', 'AXPress', 'AXButton'); await sleep(1000); }
   }
@@ -105,7 +105,7 @@ await L.h(async () => { const ids = []; for (const p of ['q/1', 'q/2']) ids.push
 await sleep(2500); t = await tree(); ck('a group named and closed within a second is saved', t['Job/Quick']?.length === 2, t);
 
 await reload(); await go('Job'); await more('Borealis', 'Delete'); await sleep(1500); t = await tree(); g = await groups();
-ck('Delete in the popup closes the group and removes the bookmarks', !('Job/Borealis' in t) && !g['🚀 Job · Borealis'] && !JSON.stringify(t).includes('bor/a'), [t, g]);
+ck('Delete in the popup closes the group and takes it out of the workspace', !('Job/Borealis' in t) && !g['🚀 Job · Borealis'] && !JSON.stringify(t).includes('bor/a'), [t, g]);
 await click('Undo'); await sleep(800); t = await tree(); ck('Undo brings it back', t['Job/Borealis']?.length === 1, t);
 await click('More for Borealis'); await click('Rename or move', '.menu'); await type('.menu input', 'Aurora'); await click('Save', '.menu'); t = await tree();
 ck('a closed project can be renamed', !!t['Job/Aurora'] && !t['Job/Borealis'], t);

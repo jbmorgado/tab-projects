@@ -1,17 +1,19 @@
 // Everything the popup shows, read straight from the bookmarks. The popup calls this itself: asking the background
 // worker means waiting for it to wake up and to finish what it is saving.
-import { UNSORTED, isStyle, readStyle } from './text.js';
+import { UNSORTED, isStyle, parseTitle, readStyle } from './text.js';
 
-export const TRASH = '_Removed';
+export const TRASH = '_Removed'; // links taken out of projects
+export const DELETED = '_Deleted'; // deleted projects, the latest first, as "<Workspace> · <Project>"
 export const ARCHIVE = '_Archive'; // holds <Workspace>/<Project>, like the root
+export const isSpace = (folder) => ![TRASH, DELETED, ARCHIVE].includes(folder.title);
 
 export async function readList(rootId) {
-  const [[top], { links = {}, closed }, { deleted = [] }, fileAccess, groups] = await Promise.all([
-    chrome.bookmarks.getSubTree(rootId), chrome.storage.session.get(['links', 'closed']), chrome.storage.local.get('deleted'),
-    chrome.extension.isAllowedFileSchemeAccess(), chrome.tabGroups.query({}),
+  const [[top], { links = {}, closed }, { lastDeleted: last }, fileAccess, groups, tabs] = await Promise.all([
+    chrome.bookmarks.getSubTree(rootId), chrome.storage.session.get(['links', 'closed']), chrome.storage.local.get('lastDeleted'),
+    chrome.extension.isAllowedFileSchemeAccess(), chrome.tabGroups.query({}), chrome.tabs.query({}),
   ]);
   const folders = (n) => (n?.children || []).filter((b) => !b.url);
-  const pages = (n) => n.children.filter((b) => b.url && !isStyle(b.url)).map(({ title, url }) => ({ title, url }));
+  const pages = (n) => n.children.filter((b) => b.url && !isStyle(b.url)).map(({ id, title, url }) => ({ id, title, url }));
   // Closing a group in the tab strip is seen here at once; the links are only brought up to date after saving it.
   const alive = new Set(groups.map((g) => g.id));
   const group = Object.fromEntries(Object.entries(links).filter(([g]) => alive.has(+g)).map(([g, f]) => [f, +g]));
@@ -20,16 +22,20 @@ export async function readList(rootId) {
   const add = (s, archived) => {
     for (const p of folders(s)) projects.push({ id: p.id, spaceId: s.id, space: s.title, archived, name: p.title, groupId: group[p.id] ?? null, pages: pages(p) });
   };
-  const spaces = folders(top).filter((f) => f.title !== TRASH && f.title !== ARCHIVE).map((f) => {
+  const spaces = folders(top).filter(isSpace).map((f) => {
     add(f, false);
     return { id: f.id, name: f.title, fixed: f.title === UNSORTED, ...readStyle(f.children.find((b) => isStyle(b.url))?.url, f.title) };
   });
   for (const s of folders(special(ARCHIVE))) add(s, true);
   const trash = special(TRASH);
+  // Every link taken out of a project is kept there. One that is open, or in a project, was only moved.
+  const seen = new Set([...tabs.map((t) => t.url), ...projects.flatMap((p) => p.pages.map((b) => b.url))]);
+  const removed = trash ? pages(trash).filter((b) => !seen.has(b.url) && seen.add(b.url)) : [];
+  const deleted = folders(special(DELETED)).map((f) => ({ id: f.id, ...parseTitle(f.title, spaces), deleted: true, groupId: null, pages: pages(f) }));
   return {
-    rootId, spaces, projects, removed: trash ? pages(trash).slice(0, 50) : [], fileAccess,
+    rootId, spaces, projects, removed, deleted, fileAccess,
     // Only the most recent of the two is offered.
-    closed: closed && Date.now() - closed.at < 120000 && !(deleted[0]?.at > closed.at) ? closed.id : null,
-    undo: deleted[0] && Date.now() - deleted[0].at < 600000 ? deleted[0].name : null,
+    closed: closed && Date.now() - closed.at < 120000 && !(last?.at > closed.at) ? closed.id : null,
+    undo: last && Date.now() - last.at < 600000 ? deleted.find((p) => p.id === last.id)?.name ?? null : null,
   };
 }
