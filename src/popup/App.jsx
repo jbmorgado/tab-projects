@@ -78,9 +78,12 @@ export default function App({ typed, scrolled }) {
   useEffect(() => { chrome.windows.getCurrent().then((w) => { here.current = w.id; }); }, []);
   const moveOver = async () => {
     try {
-      if (!inPanel) await chrome.sidePanel.open({ windowId: here.current });
-      await chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: !inPanel });
-      await chrome.storage.local.set({ panel: !inPanel });
+      // All at once: the panel takes the focus as it opens, which closes the popup, and nothing after that would run.
+      await Promise.all([
+        !inPanel && chrome.sidePanel.open({ windowId: here.current }),
+        chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: !inPanel }),
+        chrome.storage.local.set({ panel: !inPanel }),
+      ]);
       if (inPanel) chrome.runtime.sendMessage({ cmd: 'popup' }).catch(() => {}); // once this is gone
       window.close();
     } catch (e) { setError(e.message); }

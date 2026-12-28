@@ -19,6 +19,13 @@ const click = async (name, what) => { // counts as a click by the user: the brow
 };
 const shot = async (n) => { if (process.env.SHOTS && real) { await sleep(700); const id = execFileSync(process.env.AX, [process.env.BPID, 'window']).toString().trim(); execFileSync('screencapture', ['-x', '-o', '-l', id, `${process.env.SHOTS}/${process.env.BROWSER || 'brave'}-${n}.png`]); } };
 await key(); let v = await until('popup.html'); ck('the shortcut opens the popup', v === 'popup.html', v);
+// In a real window the panel takes the focus, which closes the popup at once: nothing after that runs.
+await sleep(1200); await evalIn(L.c, await target('popup.html'), `chrome.sidePanel.open = () => new Promise(() => {})`);
+await click('popup.html', '[data-key="move over"]'); await sleep(800);
+v = await worker('Promise.all([chrome.sidePanel.getPanelBehavior(),chrome.storage.local.get("panel")]).then(([b,s])=>[b.openPanelOnActionClick,s.panel])');
+ck('the choice for the side is kept, even if the popup goes before the panel is there', v[0] === true && v[1] === true, v);
+await worker('Promise.all([chrome.sidePanel.setPanelBehavior({openPanelOnActionClick:false}),chrome.storage.local.set({panel:false})])');
+await evalIn(L.c, await target('popup.html'), 'location.reload()').catch(() => {}); await sleep(1500);
 await sleep(1200); await shot('popup');
 await click('popup.html', '[data-key="move over"]');
 v = await until('panel.html'); ck('one click moves it to the side, and the popup goes', v === 'panel.html', v);
