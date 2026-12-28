@@ -1,6 +1,6 @@
 // Deleted projects and tabs: listed together, put back, or deleted for good.
 import { writeFileSync } from 'node:fs';
-import { start, sleep } from './lib.mjs';
+import { start, sleep as pause, quiet as sleep } from './lib.mjs';
 import { evalIn } from './cdp.mjs';
 const L = await start();
 let bad = 0;

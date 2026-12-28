@@ -1,6 +1,6 @@
 // The plugin stays right while it is open: groups closed, deleted, renamed and made outside it. Also a click on an open group, and the icons.
 import { writeFileSync } from 'node:fs';
-import { start, sleep } from './lib.mjs';
+import { start, sleep as pause, quiet as sleep } from './lib.mjs';
 import { evalIn } from './cdp.mjs';
 const L = await start();
 let bad = 0;

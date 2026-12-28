@@ -1,6 +1,6 @@
 // The list in the popup: nesting, dragging, and that all of it ends up in the bookmarks.
 import { readFileSync, writeFileSync } from 'node:fs';
-import { start, sleep } from './lib.mjs';
+import { start, sleep as pause, quiet as sleep } from './lib.mjs';
 import { evalIn, targets } from './cdp.mjs';
 const L = await start();
 let bad = 0;
@@ -24,7 +24,7 @@ const names = (space) => L.h(async (s) => { const f = (await chrome.bookmarks.se
 // Depth and name of every row on screen.
 const seen = () => page(`[...document.querySelectorAll('main .space, main .row')].map(e=>{let d=0;for(let p=e.parentElement;p;p=p.parentElement)if(p.className==='kids')d++;return '-'.repeat(d)+e.querySelector('b').textContent})`);
 const row = (name) => `[...document.querySelectorAll('main .space, main .row')].find(e=>e.querySelector('b').textContent===${JSON.stringify(name)})`;
-const dragTo = async (from, to, y, stay) => { if (failed) await diary(); await page(`(async()=>{const a=${row(from)},b=${row(to)};const p=(e,y)=>{const r=e.getBoundingClientRect();return{bubbles:true,cancelable:true,button:0,buttons:1,clientX:r.left+30,clientY:r.top+r.height*y}};const w=()=>new Promise(r=>setTimeout(r,60));const fire=(e,n,o)=>e.dispatchEvent(new PointerEvent(n,o));const f=p(a,.5);fire(a,'pointerdown',f);await w();fire(window,'pointermove',{...f,clientY:f.clientY+7});await new Promise(r=>setTimeout(r,250));const to=p(b,${y});fire(window,'pointermove',to);await w();${stay ? '' : `fire(window,'pointerup',{...to,buttons:0})`}})()`); };
+const dragTo = async (from, to, y, stay) => { if (failed) await diary(); await page(`(async()=>{const a=${row(from)};const p=(e,y)=>{const r=e.getBoundingClientRect();return{bubbles:true,cancelable:true,button:0,buttons:1,clientX:r.left+30,clientY:r.top+r.height*y}};const w=()=>new Promise(r=>setTimeout(r,60));const fire=(e,n,o)=>e.dispatchEvent(new PointerEvent(n,o));const f=p(a,.5);fire(a,'pointerdown',f);await w();fire(window,'pointermove',{...f,clientY:f.clientY+7});await new Promise(r=>setTimeout(r,250));const to=p(${row(to)},${y});fire(window,'pointermove',to);await w();${stay ? '' : `fire(window,'pointerup',{...to,buttons:0})`}})()`); };
 
 // Load the popup again and wait until it is drawn: on a busy machine that can take a while. A list that never comes still fails.
 const reopen = async () => {

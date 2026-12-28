@@ -1,7 +1,7 @@
 // The same list as a popup or as a panel at the side. With WINDOW=1 also with the real shortcut.
 import { execFileSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
-import { start, sleep } from './lib.mjs';
+import { start, sleep as pause, quiet as sleep } from './lib.mjs';
 import { evalIn, targets } from './cdp.mjs';
 const L = await start();
 let bad = 0;

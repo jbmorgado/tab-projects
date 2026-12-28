@@ -22,9 +22,11 @@ const known = {}; // tabId -> groupId, so the group a tab LEFT is refreshed too
 
 // One change at a time: overlapping bookmark edits are what corrupts other extensions' folders.
 let chain = Promise.resolve();
+let jobs = 0;
 const serial = (job) => {
+  jobs++;
   const run = chain.then(job);
-  chain = run.catch((e) => console.warn(e));
+  chain = run.catch((e) => console.warn(e)).finally(() => { jobs--; });
   return run;
 };
 
@@ -49,6 +51,7 @@ function noticed(node, ...folders) {
   for (const f of [...folders, node?.id]) { dirty.add(f); touched.add(f); }
   clearTimeout(catchUpTimer);
   catchUpTimer = setTimeout(async () => {
+    catchUpTimer = null;
     const which = new Set(dirty);
     dirty.clear();
     for (const [g, f] of Object.entries(await links())) if (which.has('all') || which.has(f)) soon(+g);
@@ -710,10 +713,10 @@ let stripTimer;
 let stripFailures = 0;
 function stripSoon(delay = 400) {
   clearTimeout(stripTimer);
-  stripTimer = setTimeout(() => serial(arrangeStrip).then(() => { stripFailures = 0; }, (e) => {
+  stripTimer = setTimeout(() => { stripTimer = null; serial(arrangeStrip).then(() => { stripFailures = 0; }, (e) => {
     if (++stripFailures < 60) stripSoon(1000); // refused for as long as the user is dragging a tab
     else { stripFailures = 0; logProblem(`order: ${e.message}`); }
-  }), delay);
+  }); }, delay);
 }
 async function arrangeStrip() {
   if (!(await storage.session.get('started')).started) return; // it isn't known yet which group is which
@@ -1028,6 +1031,11 @@ function startSoon(delay = 500) {
 chrome.runtime.onStartup.addListener(() => startSoon());
 // "install" with backups present means a crash also lost the browser's note that this extension was installed.
 chrome.runtime.onInstalled.addListener(({ reason }) => { reloaded = reason !== 'install'; startSoon(); });
+
+/** What is left to save or to move, or ''. The tests wait for this instead of for a number of seconds. */
+globalThis.busy = () => Object.entries({
+  jobs, catchUpTimer, stripTimer, starting, saves: Object.keys(timers).length, fetching: Object.keys(fetching).length,
+}).filter(([, v]) => v).map(([k]) => k).join();
 
 // Stay awake: starting the extension's process again made the popup open several times slower, and the check below woke
 // it every minute anyway. Any browser call counts as activity.

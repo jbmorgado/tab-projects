@@ -1,6 +1,6 @@
 // The tab strip follows the order of the plugin and the other way round, and opened tabs stay unloaded until they are looked at.
 import { writeFileSync } from 'node:fs';
-import { start, sleep } from './lib.mjs';
+import { start, sleep as pause, quiet as sleep } from './lib.mjs';
 import { evalIn } from './cdp.mjs';
 const L = await start();
 let bad = 0;
@@ -55,13 +55,13 @@ v = await until(() => tabsOf('A'), asleep); ck('its tabs are unloaded, with thei
 await sleep(4000); v = [await pages('A'), await names('Work'), await strip()]; ck('…and nothing about it has changed', eq(v, [['a/1', 'a/2'], 'B A C', 'pin Shed B A C ? .']), v);
 
 // A page that goes somewhere else by itself, but only once it runs.
-await L.mk('Work/D', 'blue', ['spa/x', 'd/2']); await sleep(9000);
+await L.mk('Work/D', 'blue', ['spa/x', 'd/2']); await pause(2000); await sleep(4000);
 const saved = await pages('D');
 await send('store', { id: await id('D') }); await sleep(800);
 await L.h(async (id) => { const [b] = await chrome.bookmarks.getChildren(id); await chrome.bookmarks.update(b.id, { url: 'http://localhost:8799/spa/x' }); }, await id('D')); await sleep(1500);
 await send('open', { id: await id('D'), stay: true });
 v = await until(() => tabsOf('D'), asleep); ck('unloaded before it could go elsewhere', asleep(v) && v[0].url === 'spa/x', [v, saved]);
-await L.h((id) => chrome.tabs.update(id, { active: true }), v[0].id); await sleep(7000);
+await L.h((id) => chrome.tabs.update(id, { active: true }), v[0].id); await pause(2500); await sleep(3000);
 v = [(await tabsOf('D'))[0], await pages('D')]; ck('woken: where it takes itself is not the user browsing on', v[0].url === 'spa/x/landed' && eq(v[1], ['spa/x', 'd/2']), v);
 await L.h((id) => chrome.tabs.update(id, { url: 'http://localhost:8799/further' }), v[0].id); await sleep(4000);
 v = await pages('D'); ck('…but what the user does next is', eq(v, ['further', 'd/2']), v);
@@ -69,7 +69,7 @@ await L.h(async (id) => { const [b] = await chrome.bookmarks.getChildren(id); aw
 await send('store', { id: await id('D') }); await sleep(800);
 await L.h(async (id) => { const [b] = await chrome.bookmarks.getChildren(id); await chrome.bookmarks.update(b.id, { url: 'http://localhost:8799/jump/x' }); }, await id('D')); await sleep(1500);
 await send('open', { id: await id('D'), stay: true }); v = await until(() => tabsOf('D'), asleep);
-await L.h((id) => chrome.tabs.update(id, { active: true }), v[0].id); await sleep(7000);
+await L.h((id) => chrome.tabs.update(id, { active: true }), v[0].id); await pause(2500); await sleep(3000);
 v = [(await tabsOf('D'))[0].url, await pages('D')]; ck('the same for a page that loads another one', eq(v, ['landing', ['jump/x', 'd/2']]), v);
 await L.h(() => chrome.tabs.query({ active: true }).then(async () => { const t = (await chrome.tabs.query({ url: 'http://localhost:8799/loose1' }))[0]; await chrome.tabs.update(t.id, { active: true }); }));
 v = (await tabsOf('D'))[1]; await L.h((id) => chrome.tabs.remove(id), v.id); await sleep(3000);

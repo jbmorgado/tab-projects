@@ -1,5 +1,5 @@
 // Plays the other computer: edits the bookmarks under open groups, as browser sync does, and watches the tabs follow.
-import { start, sleep } from './lib.mjs';
+import { start, sleep as pause, quiet as sleep } from './lib.mjs';
 import { evalIn, targets } from './cdp.mjs';
 const L = await start();
 let bad = 0;
@@ -73,7 +73,7 @@ await L.h(async () => { const t = (await chrome.tabs.query({})).find((t) => t.gr
 await bm('create', { parentId: await folder('Relay'), url: U('go/x'), title: 'go' });
 await bm('create', { parentId: await folder('Relay'), url: U('drift/x'), title: 'drift' });
 await until(() => tabsOf('Relay'), (v) => v.includes('login/x'));
-await sleep(9000);
+await pause(5000);
 v = await links('Relay');
 ck('a page that redirects here keeps its original link', v.includes('go/x') && !v.includes('login/x'), v);
 ck('a page that keeps changing its own address does not keep changing the link', v.includes('drift/x'), v);

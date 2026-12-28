@@ -62,11 +62,14 @@ bookmarks; the extension keeps open groups in step with them. Note that this syn
 
 ## Tests
 
-Run one at a time. They use separate, empty browsers without a window, so they don't take the focus. Put `WINDOW=1` in front to
+They use separate, empty browsers without a window, so they don't take the focus. Put `WINDOW=1` in front to
 include the checks that press the browser's own menu items; those need macOS Accessibility permission for the terminal.
 
 - `npm run test:unit`
-- `npm run test:browser` (put `BROWSER=chrome` in front for Chrome, `SLOW=2` on a busy machine). The `remote` suite plays another computer by editing bookmarks.
+- `npm run test:browser`: the quick set, while working on something. Add `-- order live` to run only those suites, and put `BROWSER=chrome` in front for Chrome.
+- `npm run test:full`: before a release. Everything in Brave, and in Chrome and with vertical tabs only the suites about what those do differently.
+- Most suites wait until the extension has nothing left to do (`busy` in `background.js`) instead of a fixed time; `WAITS=1` shows for what.
+  The `remote` suite plays another computer by editing bookmarks.
 - `npm run test:sync` links two empty Brave profiles through the real Brave Sync, with a temporary account that it deletes afterwards.
 - `node build/draw-icons.mjs "<path to Chrome or Brave>"` draws the toolbar icon again. A hidden page (`theme.html`) tells whether the toolbar is dark.
 - Workspace icons are from [Lucide](https://lucide.dev) (ISC licence). `build/icons.js` picks which ones are offered.

@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { start, sleep } from './lib.mjs';
+import { start, sleep as pause, quiet as sleep } from './lib.mjs';
 import { evalIn } from './cdp.mjs';
 const L = await start();
 let bad = 0;
