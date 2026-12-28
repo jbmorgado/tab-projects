@@ -1,6 +1,7 @@
 // A picture of the popup: the HTML of what it last showed, to have something to show before the app has started.
 // Every element and site icon in it holds up the moment the popup appears, so it is only what fits, without site icons.
-const KEY = 'picture';
+export const inPanel = document.documentElement.classList.contains('panel'); // at the side of the window, and stays open
+const KEY = inPanel ? 'picture panel' : 'picture';
 const version = () => chrome.runtime.getManifest().version; // another version may look different
 
 /** {nav, main}, or null. */

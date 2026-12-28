@@ -20,6 +20,8 @@ export default defineConfig({
         delete bundle[name];
         return `<style>${css}</style>`;
       });
+      // The panel at the side is the same page, told apart by a class so that its first drawing is already right.
+      this.emitFile({ type: 'asset', fileName: 'panel.html', source: page.source.replace('<html ', '<html class="panel" ') });
     },
   }],
   build: {

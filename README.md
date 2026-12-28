@@ -30,8 +30,18 @@ measures it from the page on. The last 30 real openings are in the popup's `loca
 Pin the icon: one that isn't on the toolbar slides into it before the popup opens, which made it 340 ms from the key press to the
 window instead of 110. The popup says so once.
 
+## Popup or side panel
+
+“Side” at the bottom left keeps the plugin open at the side of the window, and “Popup” brings the popup back. The icon and the
+shortcut open whichever was chosen last. `panel.html` is the popup's page with another class. Which side is the browser's own setting.
+
 ## Tab strip
 
+- Groups stand in the order of the plugin, then groups without a name, then loose tabs; pinned tabs stay first (`src/strip.js`).
+  Dragging a group in the strip changes the plugin's order too, but only among projects of the same workspace and folder.
+- Tabs of an opened project are unloaded until you look at them. A browser can't open a tab that way, so each page is requested once
+  and unloaded as soon as it has a title and an icon: at once for a page seen before, otherwise when it has loaded. Its words are
+  found by a search only once it has been looked at.
 - A group title is plain text, so a drawn workspace icon appears there as the emoji closest to it (`src/signs.js`).
 - An extension can't change how a group's label is drawn. Brave colours the text; for a solid label:
   - tabs across the top: set `brave://flags/#brave-horizontal-tabs-update` to Disabled;
@@ -58,4 +68,5 @@ include the checks that press the browser's own menu items; those need macOS Acc
 - `npm run test:unit`
 - `npm run test:browser` (put `BROWSER=chrome` in front for Chrome, `SLOW=2` on a busy machine). The `remote` suite plays another computer by editing bookmarks.
 - `npm run test:sync` links two empty Brave profiles through the real Brave Sync, with a temporary account that it deletes afterwards.
+- `node build/draw-icons.mjs "<path to Chrome or Brave>"` draws the toolbar icon again. A hidden page (`theme.html`) tells whether the toolbar is dark.
 - Workspace icons are from [Lucide](https://lucide.dev) (ISC licence). `build/icons.js` picks which ones are offered.

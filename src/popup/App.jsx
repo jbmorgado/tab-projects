@@ -1,13 +1,13 @@
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { Archive, ChevronRight, Layers, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
+import { Archive, ChevronRight, Layers, PanelRight, PictureInPicture2, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
 import { readList } from '../list.js';
 import { fold, search } from '../text.js';
 import { applied, drop, dropSpace, inside, ordered, tree } from '../tree.js';
 import Group, { Favicon } from './Group.jsx';
 import SpaceEditor, { HUE } from './SpaceEditor.jsx';
 import { SpaceIcon } from './icons.jsx';
-import { early, takePicture } from './picture.js';
+import { early, inPanel, takePicture } from './picture.js';
 import Rows, { Tree, peek, useHome } from './Rows.jsx';
 import { useDragging } from './useDragging.js';
 
@@ -67,9 +67,27 @@ export default function App({ typed, scrolled }) {
     s.onChanged.addListener(stored);
     return () => { gone = true; clearTimeout(timer); for (const e of events) e.removeListener(again); s.onChanged.removeListener(stored); };
   }, [rootId]);
+  // The panel stays open: what is only offered for some minutes has to go by itself.
+  useEffect(() => {
+    if (!inPanel || !rootId) return;
+    const t = setInterval(() => { if (!busy.current && !dragging.current) readList(rootId).then((d) => { if (!busy.current && !dragging.current) show(d); }, () => {}); }, 60000);
+    return () => clearInterval(t);
+  }, [rootId]);
+  // Where the icon and the shortcut open this from now on. The browser only opens the panel right after a click.
+  const here = useRef(null);
+  useEffect(() => { chrome.windows.getCurrent().then((w) => { here.current = w.id; }); }, []);
+  const moveOver = async () => {
+    try {
+      if (!inPanel) await chrome.sidePanel.open({ windowId: here.current });
+      await chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: !inPanel });
+      await chrome.storage.local.set({ panel: !inPanel });
+      if (inPanel) chrome.runtime.sendMessage({ cmd: 'popup' }).catch(() => {}); // once this is gone
+      window.close();
+    } catch (e) { setError(e.message); }
+  };
   // An icon that isn't on the toolbar slides into it before the popup opens: about 340 ms instead of 110. Only a person can pin it.
   const tip = (on) => { setUnpinned(on); keep('unpinned', on); };
-  useEffect(() => { if (!kept('noPinTip', false)) chrome.action.getUserSettings().then((s) => tip(!s.isOnToolbar), () => {}); }, []);
+  useEffect(() => { if (!inPanel && !kept('noPinTip', false)) chrome.action.getUserSettings().then((s) => tip(!s.isOnToolbar), () => {}); }, []);
   useEffect(() => { if (query && !words) chrome.storage.local.get(null).then(setWords); }, [query]);
   useEffect(() => { current.current?.scrollIntoView({ block: 'nearest' }); }, [selected]);
 
@@ -112,9 +130,10 @@ export default function App({ typed, scrolled }) {
   /** The list with one project open or closed: shown at once, the browser follows. */
   const withGroup = (p, groupId) => ({ ...data, projects: data.projects.map((x) => (x.id === p.id ? { ...x, groupId } : x)) });
   const openProject = (p) => { setData(withGroup(p, p.groupId ?? 'opening')); send('open', { id: p.id, stay: true }).then(back); };
-  const closeProject = (p) => { setData(withGroup(p, null)); send('store', { id: p.id, stay: true }).then(back); };
+  const closeProject = (p) => { setData(withGroup(p, null)); send('store', { id: p.id, stay: !inPanel }).then(back); };
   /** Open it and go there. The browser closes the popup as soon as another tab shows, so keep the picture for next time first. */
   const goTo = async (p, url) => {
+    if (inPanel) return back(await send('open', { id: p.id, url }));
     if (!p.archived && !p.deleted) {
       const now = withGroup(p, p.groupId ?? 'opening');
       flushSync(() => { setQuery(''); setData(now); }); // never drawn on the screen: undone below, in the same go
@@ -187,10 +206,11 @@ export default function App({ typed, scrolled }) {
         </div>
         <Item {...item('archive', 'Archive')}><Archive size={17} /></Item>
         <Item {...item('deleted', 'Deleted')}><Trash2 size={17} /></Item>
+        <button className="ri" style={{ '--hue': '#6b7280' }} data-key="move over" title={inPanel ? 'Open as a popup from now on' : 'Keep open at the side of the window from now on'} onClick={moveOver}>{inPanel ? <PictureInPicture2 size={17} /> : <PanelRight size={17} />}<span>{inPanel ? 'Popup' : 'Side'}</span></button>
       </nav>
       <div className="body">
         <label className="find"><Search size={16} /><input autoFocus value={query} onKeyDown={onKeyDown} aria-label="Search projects, tabs and pages"
-          placeholder={inArchive ? 'Search the archive' : inDeleted ? 'Search what was deleted' : 'Find a project, tab or words in a page'} onChange={(e) => { setQuery(e.target.value); setSelected(0); setEditing(null); }} /></label>
+          placeholder={inArchive ? 'Search the archive' : inDeleted ? 'Search what was deleted' : 'Find a project, tab or word'} onChange={(e) => { setQuery(e.target.value); setSelected(0); setEditing(null); }} /></label>
         {closed ? (
           <div className="notice"><span>Closed “{closed.name}”</span><button onClick={() => send('remove', { id: closed.id })}>Delete instead</button></div>
         ) : data.undo && (

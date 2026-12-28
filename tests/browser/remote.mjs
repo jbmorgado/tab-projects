@@ -1,6 +1,6 @@
 // Plays the other computer: edits the bookmarks under open groups, as browser sync does, and watches the tabs follow.
 import { start, sleep } from './lib.mjs';
-import { evalIn } from './cdp.mjs';
+import { evalIn, targets } from './cdp.mjs';
 const L = await start();
 let bad = 0;
 const ck = (n, ok, x) => { if (!ok) bad++; console.log(ok ? 'PASS' : 'FAIL', n, ok ? '' : JSON.stringify(x)); };
@@ -78,7 +78,14 @@ v = await links('Relay');
 ck('a page that redirects here keeps its original link', v.includes('go/x') && !v.includes('login/x'), v);
 ck('a page that keeps changing its own address does not keep changing the link', v.includes('drift/x'), v);
 
-const quick = await L.h(async (u) => { const t = (await chrome.tabs.query({ url: u + 'r/new' }))[0]; await chrome.tabs.update(t.id, { active: true }); await new Promise((r) => setTimeout(r, 300)); await chrome.tabs.update(t.id, { url: u + 'r/clicked' }); return t.id; }, U(''));
+const quick = await L.h(async (u) => { const t = (await chrome.tabs.query({ url: u + 'r/new' }))[0]; await chrome.tabs.update(t.id, { active: true }); return t.id; }, U(''));
+await sleep(400);
+{ // a real click on a link in it
+  const page = (await targets(L.c)).find((t) => t.type === 'page' && t.url === U('r/new'));
+  const { sessionId } = await L.c.send('Target.attachToTarget', { targetId: page.targetId, flatten: true });
+  await L.c.send('Runtime.evaluate', { expression: `document.body.innerHTML='<a href="/r/clicked" style="position:fixed;inset:0">go</a>'` }, sessionId);
+  for (const type of ['mousePressed', 'mouseReleased']) await L.c.send('Input.dispatchMouseEvent', { type, x: 100, y: 100, button: 'left', buttons: 1, clickCount: 1 }, sessionId);
+}
 v = await until(() => links('Relay'), (v) => v.includes('r/clicked'));
 ck('a link clicked right after switching to a tab opened by sync is saved', quick && v.includes('r/clicked') && !v.includes('r/new'), v);
 await L.h(async () => { const t = (await chrome.tabs.query({})).find((t) => t.groupId < 0); await chrome.tabs.update(t.id, { active: true }); });

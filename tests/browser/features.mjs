@@ -58,7 +58,7 @@ let A = await L.mk('Work/Apollo', 'red', ['apollo/a', 'apollo/b']); await sleep(
 await L.mk('Work/Borealis', 'yellow', ['bor/a']);
 let g; const until = async (title) => { for (let i = 0; i < 20; i++) { await sleep(500); g = await groups(); if (g[title]) return; } }; // a busy machine can take a few seconds
 await until('Work · Borealis'); ck('all projects of a workspace share its colour', g['Work · Apollo'] && g['Work · Apollo'] === g['Work · Borealis'], g);
-await reload(); ck('open projects are listed with their tab count', /Work[\s\S]*Apollo[\s\S]*2 tabs[\s\S]*Borealis[\s\S]*1 tab/.test(await text()), await text());
+await reload(); ck('open projects are listed with their tab count', /Work[\s\S]*Apollo\s+2\s[\s\S]*Borealis\s+1/.test(await text()), await text());
 await click('Show tabs of Apollo'); ck('a group unfolds to show its tabs', /apollo – a[\s\S]*apollo – b/.test(await text()), await text());
 
 await go('Work'); await click('Edit Work'); await click('Emoji'); await click('🔬'); await click('purple'); await click('Save'); await sleep(800);

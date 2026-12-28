@@ -4,6 +4,7 @@ import { COLORS, STYLE_TITLE, UNSORTED, fold, groupTitle, isDrawn, isStyle, keyw
 import { plan } from './merge.js';
 import { ARCHIVE, DELETED, TRASH, isSpace, readList } from './list.js';
 import { signOf } from './signs.js';
+import { draggedPlace, planStrip, ranks } from './strip.js';
 import { tidyName } from './tree.js';
 import { baseline, checkDeleted, note } from './savedGroups.js';
 
@@ -44,7 +45,7 @@ const touched = new Set(); // the same, since this worker started: sync may deli
 let catchUpTimer;
 /** A bookmark changed: by this extension, by the user, or by sync. The browser doesn't say which, so always compare. */
 function noticed(node, ...folders) {
-  if (!plain(node?.url)) { forget(); dirty.add('all'); }
+  if (!plain(node?.url)) { forget(); dirty.add('all'); stripSoon(); }
   for (const f of [...folders, node?.id]) { dirty.add(f); touched.add(f); }
   clearTimeout(catchUpTimer);
   catchUpTimer = setTimeout(async () => {
@@ -288,13 +289,20 @@ async function settle(list) {
   const tabsNow = list.map((t) => {
     const x = n[t.id];
     if (!x) return t;
+    if (t.status === 'unloaded') { // wherever it got to before it was unloaded, it still stands for its link
+      if (!x.asleep) { x.asleep = true; x.settled = false; edited = true; }
+      return { ...t, url: x.to, shown: t.url };
+    }
+    if (x.asleep) { delete x.asleep; delete x.seen; x.at = now; x.woke = true; edited = true; }
     if (!x.settled) {
       const there = t.url !== x.from && t.status === 'complete' && !t.pendingUrl;
       if (!there) delete x.seen;
       else if (x.seen?.url !== t.url) x.seen = { url: t.url, at: now };
       edited = true;
-      if (now - x.at > 60000 || (there && now - x.seen.at >= SETTLE)) x.settled = true;
-      else arriving = true;
+      if (now - x.at > 60000 || (there && now - x.seen.at >= SETTLE)) {
+        x.settled = true;
+        if (x.woke) landed[t.id] = t.url; // it only started loading when the user came: where that led is not their doing either
+      } else arriving = true;
     }
     if (!x.settled || !t.active) return { ...t, url: x.to, shown: x.settled ? t.url : undefined };
     // The user is on it now. Anything after the address it had when they arrived is theirs.
@@ -306,6 +314,82 @@ async function settle(list) {
   if (edited) await storage.session.set({ nav: n });
   return { tabs: tabsNow, arriving };
 }
+// The user may browse on before the page has settled. What a page does before anyone touches it is its own doing; the browser
+// labels only what is typed in the address bar, so ask the page to tell about the first click or key.
+async function watch(tabId) {
+  if (!(await nav())[tabId]) return;
+  await chrome.scripting.executeScript({
+    target: { tabId }, injectImmediately: true,
+    func: () => {
+      const stop = new AbortController();
+      const on = (e) => { if (e.isTrusted) { stop.abort(); chrome.runtime.sendMessage({ cmd: 'touched', url: location.href }); } };
+      for (const type of ['pointerdown', 'keydown']) addEventListener(type, on, { capture: true, signal: stop.signal });
+    },
+  }).catch(() => {}); // pages the browser protects
+}
+/** Settled by hand: any other address than this one is the user's. */
+function userTouched(tabId, url) {
+  landed[tabId] = url;
+  return serial(async () => {
+    const n = await nav();
+    if (!n[tabId]) return;
+    n[tabId].settled = true;
+    delete n[tabId].asleep;
+    await storage.session.set({ nav: n });
+  });
+}
+chrome.webNavigation.onCommitted.addListener(({ tabId, frameId, transitionQualifiers }) => {
+  if (frameId) return;
+  if (!transitionQualifiers.includes('from_address_bar')) return watch(tabId);
+  serial(async () => {
+    const n = await nav();
+    if (!n[tabId]) return;
+    delete n[tabId];
+    await storage.session.set({ nav: n });
+  });
+});
+
+/**
+ * Opened tabs are unloaded until someone looks at them. The browser can't open one that way, so let it get just far
+ * enough to have a title and an icon to show: at once for a page seen before, otherwise when it has loaded.
+ */
+const fetching = {}; // tabId -> looks at a change of that tab
+function unload(tabId) {
+  const seen = {};
+  const stop = () => { clearTimeout(timer); delete fetching[tabId]; };
+  const now = () => { stop(); serial(() => discard(tabId)); };
+  let timer = setTimeout(now, 15000); // a page that never finishes
+  fetching[tabId] = (c, t) => {
+    if (t.active) return stop();
+    if (c.url) delete seen.title; // redirected
+    if (t.title && !t.url.replace(/\/$/, '').endsWith(t.title)) seen.title = true; // until it has one, the address is given
+    if (t.favIconUrl) seen.icon = true;
+    if (seen.title && seen.icon) now();
+    else if (c.status === 'complete') { clearTimeout(timer); timer = setTimeout(now, 500); } // the icon comes last, if at all
+  };
+  tabs.get(tabId).then((t) => fetching[tabId]?.({ status: t.status }, t), stop);
+}
+async function discard(tabId) {
+  const t = await tabs.get(tabId).catch(() => null);
+  if (!t || t.active || t.audible || t.discarded || !saveable(t.url)) return;
+  const d = await tabs.discard(tabId).catch(() => null);
+  if (d) { renumber(tabId, d.id); await renumberStored(tabId, d.id); }
+}
+/** Unloading gives a tab a new id, also when the browser does it to save memory. */
+function renumber(from, to) {
+  if (from === to) return;
+  for (const map of [known, landed]) if (from in map) { map[to] = map[from]; delete map[from]; }
+  for (const g of Object.keys(live)) live[g] = live[g].then((m) => new Map([...m].map(([id, t]) => (id === from ? [to, { ...t, id: to }] : [id, t]))));
+}
+async function renumberStored(from, to) {
+  const { pairs = {}, nav: n = {} } = await storage.session.get(['pairs', 'nav']);
+  if (!(from in pairs) && !(from in n)) return;
+  for (const map of from === to ? [] : [pairs, n]) if (from in map) { map[to] = map[from]; delete map[from]; }
+  if (n[to]) Object.assign(n[to], { asleep: true, settled: false }); // see settle
+  await storage.session.set({ pairs, nav: n });
+}
+tabs.onReplaced.addListener((to, from) => { renumber(from, to); serial(() => renumberStored(from, to)); });
+
 async function going(tabId, from, to) {
   const n = await nav();
   n[tabId] = { from, to, at: Date.now() };
@@ -375,12 +459,14 @@ async function reconcile({ id, title, rec, list, pages, group, adopted }) {
     for (const { tab, url } of p.navigate) {
       await going(tab, byId.get(tab).real, url);
       await tabs.update(tab, { url });
+      if (byId.get(tab).discarded) unload(tab);
     }
     if (p.close.length) await tabs.remove(p.close);
     for (const m of p.open) {
       const t = await tabs.create({ url: m.url, active: false, windowId: group.windowId });
       await going(t.id, '', m.url);
       await tabs.group({ groupId: group.id, tabIds: t.id });
+      unload(t.id);
       items.push({ tab: t.id, b: m.id, u: m.url });
     }
     if (p.open.length || p.close.length || p.order.length) await arrange(group.id, order, items);
@@ -581,12 +667,15 @@ function touch(t) {
 }
 
 tabs.query({}).then((ts) => ts.forEach((t) => (known[t.id] ??= t.groupId)));
-tabs.onUpdated.addListener((_, c, t) => {
+tabs.onUpdated.addListener((id, c, t) => {
+  fetching[id]?.(c, t);
+  if (c.groupId !== undefined) stripSoon();
   if (c.url || c.title || c.groupId !== undefined || c.status === 'complete') touch(t);
 });
 tabs.onActivated.addListener(async ({ tabId }) => {
   noteSoon();
   landed[tabId] = (await tabs.get(tabId).catch(() => null))?.url;
+  watch(tabId);
   // The tab that was being looked at may have been waiting to catch up, or a followed page is now the user's.
   const { waiting = {}, nav: n = {} } = await storage.session.get(['waiting', 'nav']);
   Object.keys(waiting).forEach((g) => soon(+g));
@@ -596,7 +685,9 @@ tabs.onActivated.addListener(async ({ tabId }) => {
     await storage.session.set({ nav: now });
   }));
 });
-tabs.onMoved.addListener((id) => tabs.get(id).then(touch).catch(() => {}));
+tabs.onMoved.addListener((id) => { stripSoon(); tabs.get(id).then(touch).catch(() => {}); });
+tabs.onCreated.addListener(() => stripSoon());
+tabs.onAttached.addListener(() => stripSoon());
 tabs.onRemoved.addListener((id, info) => {
   const g = known[id];
   delete known[id];
@@ -605,7 +696,52 @@ tabs.onRemoved.addListener((id, info) => {
   if (g !== undefined) soon(g);
   else recheckAll();
 });
-tabGroups.onUpdated.addListener((g) => soon(g.id));
+tabGroups.onUpdated.addListener((g) => { soon(g.id); stripSoon(); });
+tabGroups.onMoved.addListener((g) => {
+  if (!moving.delete(g.id)) draggedGroup = g.id;
+  stripSoon();
+});
+
+// ---- The tab strip in the order of the plugin (see strip.js) ----
+
+const moving = new Set(); // groups this extension is moving itself
+let draggedGroup = null; // moved by the user: the plugin follows, as far as that is possible
+let stripTimer;
+let stripFailures = 0;
+function stripSoon(delay = 400) {
+  clearTimeout(stripTimer);
+  stripTimer = setTimeout(() => serial(arrangeStrip).then(() => { stripFailures = 0; }, (e) => {
+    if (++stripFailures < 60) stripSoon(1000); // refused for as long as the user is dragging a tab
+    else { stripFailures = 0; logProblem(`order: ${e.message}`); }
+  }), delay);
+}
+async function arrangeStrip() {
+  if (!(await storage.session.get('started')).started) return; // it isn't known yet which group is which
+  const look = async () => (await list()).projects.filter((p) => !p.archived);
+  const [spaces, l, groups, all] = await Promise.all([listSpaces(), links(), tabGroups.query({}), tabs.query({ windowType: 'normal' })]);
+  let projects = await look();
+  // A group that was only just named or restored isn't linked yet: go by its title.
+  const byTitle = new Map(projects.map((p) => [groupTitle(spaces.find((s) => s.id === p.spaceId) || {}, p.name), p.id]));
+  const projectOf = Object.fromEntries(groups.map((g) => [g.id, l[g.id] || byTitle.get(g.title)]));
+  const windows = Map.groupBy(all, (t) => t.windowId);
+
+  const dragged = groups.find((g) => g.id === draggedGroup);
+  draggedGroup = null;
+  if (dragged) {
+    const strip = [...new Set((windows.get(dragged.windowId) || []).map((t) => projectOf[t.groupId]).filter(Boolean))];
+    const m = draggedPlace(projects, projectOf[dragged.id], strip);
+    if (m) { await place(m); projects = await look(); }
+  }
+  const rank = ranks(spaces, projects);
+  for (const ts of windows.values()) {
+    const { loose, groups: moves } = planStrip(ts, (g) => rank[projectOf[g]] ?? Infinity);
+    if (loose.length) await tabs.move(loose, { index: -1 });
+    for (const { id, index } of moves) {
+      moving.add(id);
+      await tabGroups.move(id, { index }).catch((e) => { moving.delete(id); throw e; });
+    }
+  }
+}
 
 // Closing a group in the browser keeps its project; "Delete group" deletes it. The events are the same for both, so the
 // browser's saved-group record decides (see savedGroups.js). Whenever that isn't clear, the project is kept and the
@@ -706,8 +842,11 @@ async function open({ id, url, stay }) {
     l[g] = id;
     await storage.session.set({ links: l, pairs });
     await dress(g, id);
+    await arrangeStrip().catch(() => stripSoon());
     const { title } = await tabGroups.get(g);
     await storage.local.set({ [RECORD + id]: { title, items: pages.map((b) => ({ b: b.id, u: b.url })) } });
+    const first = stay ? null : (ts.find((t) => t.url === url) || ts[0]).id;
+    for (const t of ts) if (t.id !== first) unload(t.id);
   }
   if (stay) return;
   const target = ts.find((t) => t.url === url) || ts[0];
@@ -738,10 +877,15 @@ async function store({ id, stay }) {
   if (showing) reopenPopup();
 }
 /** Closing the tab that is showing makes the browser show another, and close the popup. Bring it back. */
-async function reopenPopup() {
-  const there = async () => (await chrome.runtime.getContexts({ contextTypes: ['POPUP'] })).length > 0;
-  for (let i = 0; i < 20 && (await there()); i++) await new Promise((r) => setTimeout(r, 25));
-  if (!(await there())) await chrome.action.openPopup().catch(() => {}); // older browsers can't
+async function reopenPopup(after = 'POPUP') {
+  const there = async (type) => (await chrome.runtime.getContexts({ contextTypes: [type] })).length > 0;
+  const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+  for (let i = 0; i < 20 && (await there(after)); i++) await pause(25);
+  // The panel gives the focus back to the page when it goes, which can close a popup that is there already.
+  for (let i = 0; i < (after === 'POPUP' ? 1 : 3) && !(await there('POPUP')); i++) {
+    await chrome.action.openPopup().catch(() => {}); // older browsers can't
+    if (after !== 'POPUP') await pause(400);
+  }
 }
 
 async function archive({ id }) {
@@ -854,7 +998,10 @@ const editProject = ({ id, name, spaceId }) => place({ items: [{ id, name }], sp
 
 // Opening the popup also looks for groups that were missed, instead of leaving them to the next minute's check.
 const commands = { list: () => { recheckAll(); }, open, store, archive, restore, remove, purge, undo, editProject, place, placeSpace, saveSpace, removeSpace: ({ id }) => removeSpace(id) };
-chrome.runtime.onMessage.addListener((m, _, reply) => {
+chrome.runtime.onMessage.addListener((m, from, reply) => {
+  if (m.cmd === 'dark') { paint(m.dark); return; }
+  if (m.cmd === 'touched') { userTouched(from.tab.id, m.url); return; }
+  if (m.cmd === 'popup') { reopenPopup('SIDE_PANEL'); return; }
   serial(async () => {
     await commands[m.cmd](m.args || {});
     return list();
@@ -872,7 +1019,9 @@ function startSoon(delay = 500) {
     await moveOldDeleted();
     if (!reloaded) await restoreBackups();
     await storage.session.set({ started: true });
+    draggedGroup = null; // restoring the last session isn't dragging
     await recheckAll();
+    stripSoon();
     pruneSoon();
   }).catch((e) => logProblem(`start: ${e.message}`)).finally(() => { starting = null; }), delay);
 }
@@ -892,3 +1041,13 @@ chrome.alarms.onAlarm.addListener(async () => {
   dropOldBackups();
   serial(tidy).catch((e) => logProblem(`tidy: ${e.message}`));
 });
+
+// ---- The icon, and what it opens ----
+
+/** Toolbar icons are drawn in one colour that fits the toolbar, which the browser only does for its own. */
+const paint = (dark) => chrome.action.setIcon({ path: Object.fromEntries([16, 32, 48].map((n) => [n, `icons/${dark ? 'dark' : 'light'}-${n}.png`])) }).catch(() => {});
+// Only a page can tell which one it is, and when that changes: a hidden one next to this worker, in the same process.
+chrome.offscreen.createDocument({ url: 'theme.html', reasons: ['MATCH_MEDIA'], justification: 'Match the icon to a light or dark toolbar.' }).catch(() => {}); // there already
+
+/** The popup, or the panel at the side: whichever was chosen in the popup last. */
+storage.local.get('panel').then(({ panel }) => chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: !!panel })).catch(() => {});

@@ -30,7 +30,7 @@ export default function Group({ project: p, node, name: label = p.name, space, s
         <button className="label" data-key={`${isOpen ? 'close' : 'open'} ${p.id}`} title={p.deleted ? 'Restore it and open it in the tab strip' : isOpen ? 'Open now. Click to save and close it' : 'Open this group in the tab strip'} onClick={() => (isOpen ? onClose(p) : onOpen(p))}>
           <span>{showSpace && <SpaceIcon icon={space.icon} size={12} />}<b>{label}</b></span></button>
         {!expanded && <span className="stack">{p.pages.slice(0, 5).map((b, i) => <Favicon key={i} url={b.url} />)}</span>}
-        <span className="n">{count}</span>
+        <span className="n" title={count} aria-label={count}>{p.pages.length}</span>
         <button className="more" data-key={`more ${p.id}`} aria-label={`More for ${p.name}`} aria-expanded={!!mode} onClick={() => setMode(mode ? '' : 'menu')}><MoreHorizontal size={15} /></button>
       </div>
       {p.hit && !expanded && <button className="hit" onClick={() => onGo(p, p.hit.url)}>{p.inText ? 'In the text of ' : 'Tab: '}{p.hit.title}</button>}

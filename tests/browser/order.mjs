@@ -1,7 +1,7 @@
 // The list in the popup: nesting, dragging, and that all of it ends up in the bookmarks.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { start, sleep } from './lib.mjs';
-import { evalIn } from './cdp.mjs';
+import { evalIn, targets } from './cdp.mjs';
 const L = await start();
 let bad = 0;
 let failed = false;
@@ -62,7 +62,7 @@ v = await names('Home'); ck('renaming a folder renames what is in it', eq(v.slic
 await page(`${row('Home')}.querySelector('.fold').click()`); await sleep(200); await reopen();
 v = await seen(); ck('a folded workspace stays folded', eq(v, ['Work', '-Beta', 'Home']), v);
 await page(`${row('Home')}.querySelector('.fold').click()`); await sleep(200);
-v = await names('Home'); await sleep(65000); ck('the minute check leaves the order alone', eq(await names('Home'), v), [v, await names('Home')]);
+v = await names('Home'); { const w = (await targets(L.c)).find((t) => t.type === 'service_worker' && t.url.includes(L.tgm)); await evalIn(L.c, w.targetId, `new Promise((r) => { chrome.alarms.onAlarm.addListener(() => r(1)); chrome.alarms.create('save', { when: Date.now() }); })`); await sleep(5000); } ck('the minute check leaves the order alone', eq(await names('Home'), v), [v, await names('Home')]);
 await dragTo('Beta', 'Article', 0.5, true); await shot('drag');
 await reopen(); await page(`document.querySelector('nav [title=Home]').click()`); await sleep(300); await page(`${row('Shed')}.querySelector('.caret').click();${row('review')}.querySelector('.more').click()`); await shot('home');
 
