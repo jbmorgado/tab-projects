@@ -7,6 +7,8 @@ to order them, and workspaces the same way (by their heading, or their icon on t
 folders; Unsorted is always last.
 
 - Build: `npm install && npm run build`, then load `dist/` at `brave://extensions` or `chrome://extensions` (Developer mode, Load unpacked).
+- `npm run release` runs the unit tests and the quick browser checks, and if they pass copies the build to `../tab-projects-app` (or `APP=<folder>`).
+  Load the extension from there for everyday use, so that unfinished work doesn't reach it, and reload it on the extensions page after a release.
 - Keep Developer mode on: the browser disables unpacked extensions, shortcut included, when it is off.
 - Turn on "Allow access to file URLs" in the extension's details. Without it "Delete group" in the tab strip can't be told apart
   from "Close group", and the project is kept.
