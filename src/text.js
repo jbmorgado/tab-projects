@@ -37,10 +37,46 @@ export function parseTitle(title, spaces = []) {
 /** Drawn icons are stored as "icon:name". A group title is plain text, so there an emoji (`sign`, see signs.js) stands for it. */
 export const isDrawn = (icon) => /^icon:/.test(icon || '');
 
+// The emoji a title starts with, with everything that belongs to it: skin tone, joined ones, flags.
+const LEAD = /^(?:\p{Regional_Indicator}{2}|\p{Extended_Pictographic}[\p{Extended_Pictographic}\p{Emoji_Modifier}\u200d\ufe0f]*)/u;
+const leadOf = (s) => s.match(LEAD)?.[0] || '';
+const same = (emoji) => emoji.replaceAll('\ufe0f', ''); // the mark for "in colour" is not always typed
+
+/** Gives each workspace a `badge`: the emoji that stands for it on tab groups, or '' if it has none that is only its own. */
+export function withBadges(spaces) {
+  const signs = spaces.map((s) => {
+    const sign = s.name === UNSORTED ? '' : (isDrawn(s.icon) ? s.sign : s.icon) || '';
+    return leadOf(sign) === sign ? sign : ''; // a letter would also be the start of other names
+  });
+  return spaces.map((s, i) => ({ ...s, badge: signs.some((x, k) => k !== i && same(x) === same(signs[i])) ? '' : signs[i] }));
+}
+
+/** "🤖 Trips/Ferry", or with the workspace's name where the icon can't stand for it: "Work · Trips/Ferry". */
 export function groupTitle(space, name) {
   if (space.name === UNSORTED) return /[/·]/.test(name) ? `${UNSORTED} · ${name}` : name; // or its first part would read as a workspace
+  // A folder called like its own workspace: without the name in front, it would be taken for that (see parseGroup).
+  if (space.badge && fold(name.split(/[/·]/)[0].trim()) !== fold(space.name)) return `${space.badge} ${name}`;
   const sign = isDrawn(space.icon) ? space.sign : space.icon;
   return `${sign ? sign + ' ' : ''}${space.name} · ${name}`;
+}
+
+/**
+ * The title of a tab group -> {space, name}. `spaces` have badges. `home` is the workspace of a group that is already saved:
+ * its title doesn't show the name, so one without a workspace is a new name for the project, not a move to Unsorted.
+ */
+export function parseGroup(title, spaces = [], home) {
+  title = title.trim();
+  const lead = leadOf(title);
+  const owner = lead && spaces.find((s) => s.badge && same(s.badge) === same(lead));
+  if (owner) {
+    const rest = title.slice(lead.length).trim();
+    const m = rest.match(/^(.*?)\s*[/·]\s*(.*)$/); // "🤖 AI · Tests", as it was up to 0.12
+    return { space: owner.name, name: m && fold(m[1]) === fold(owner.name) ? m[2] : rest };
+  }
+  const parsed = parseTitle(title, spaces);
+  const named = /^[^/·]*[^/·\s]\s*[/·]/.test(title) && (parsed.space === UNSORTED || spaces.some((s) => s.name === parsed.space));
+  if (!home || named) return parsed;
+  return { space: home, name: /[/·]$/.test(title) ? '' : title };
 }
 
 /** Which projects match, and through which page. Names and titles win over page text. */

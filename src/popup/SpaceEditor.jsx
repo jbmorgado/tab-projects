@@ -46,7 +46,7 @@ export default function SpaceEditor({ space, count = 0, error, onSave, onCancel,
       </div>
       {kind === 'emoji'
         ? <input className="other" value={isDrawn(icon) ? '' : icon} onChange={(e) => setIcon(e.target.value)} aria-label="Any other emoji" placeholder="Or type any emoji" maxLength={12} />
-        : <p>{isDrawn(icon) ? <>On the tab groups: <b>{signOf(icon)} {name || 'Name'}</b>. </> : ''}Tab groups can only show text, so there an emoji stands for the icon.</p>}
+        : <p>{isDrawn(icon) ? <>On the tab groups: <b>{signOf(icon)} Project</b>. Those can only show text, so there an emoji stands for the icon. </> : ''}Tab groups show the workspace’s name only if it has no icon, or the same one as another.</p>}
       {error && <p className="error">{error}</p>}
       <div className="buttons">
         <button className="primary">{space.id ? 'Save' : 'Create'}</button>

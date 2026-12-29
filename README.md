@@ -45,7 +45,10 @@ shortcut open whichever was chosen last. `panel.html` is the popup's page with a
 - Tabs of an opened project are unloaded until you look at them. A browser can't open a tab that way, so each page is requested once
   and unloaded as soon as it has a title and an icon: at once for a page seen before, otherwise when it has loaded. Its words are
   found by a search only once it has been looked at.
-- A group title is plain text, so a drawn workspace icon appears there as the emoji closest to it (`src/signs.js`).
+- A group is called `<icon> <Project>`, with its folders: `🧠 Trips/Ferry`. A title is plain text, so a drawn icon appears there as the
+  emoji closest to it (`src/signs.js`). A workspace without an icon, or with the same emoji as another, shows its name: `Work · Trips/Ferry`.
+- Typing another name over a saved group keeps it in its workspace. Start with the name or the icon of another workspace to move it there:
+  `Home/Ferry`. A group in Unsorted, or a new one, can also start a new workspace that way.
 - An extension can't change how a group's label is drawn. Brave colours the text; for a solid label:
   - tabs across the top: set `brave://flags/#brave-horizontal-tabs-update` to Disabled;
   - vertical tabs: turn off "Use tree tabs", or Brave 1.100 crashes at the start, then set `brave://flags/#brave-vertical-tab-migration`

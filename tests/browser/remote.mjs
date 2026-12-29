@@ -98,7 +98,7 @@ await cmd('saveSpace', { name: 'Play', color: 'pink', icon: '🎲' });
 await bm('move', await folder('Relay two'), { parentId: await folder('Play') });
 v = await until(() => group('Relay two'), (v) => v?.title.startsWith('🎲'));
 await sleep(2500);
-ck('moved to another workspace elsewhere: name and colour follow', v?.title === '🎲 Play · Relay two' && v.color === 'pink' && (await folder('Work')) !== undefined, v);
+ck('moved to another workspace elsewhere: icon and colour follow', v?.title === '🎲 Relay two' && v.color === 'pink' && (await folder('Work')) !== undefined, v);
 await L.h(async () => { const b = (await chrome.bookmarks.search({})).find((b) => b.url?.startsWith('about:blank#tab-projects') && b.url.includes('pink')); await chrome.bookmarks.update(b.id, { url: b.url.replace('pink', 'red') }); });
 v = await until(() => group('Relay two'), (v) => v?.color === 'red');
 ck('workspace recoloured elsewhere: open groups follow', v?.color === 'red', v);

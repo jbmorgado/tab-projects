@@ -1,6 +1,6 @@
 // A named tab group mirrors the bookmark folder Other Bookmarks/Projects/<Workspace>/<Project>. The browser's own sync
 // carries the bookmarks to other computers, and their changes come back to the open groups from there (see merge.js).
-import { COLORS, STYLE_TITLE, UNSORTED, fold, groupTitle, isDrawn, isStyle, keywords, parseTitle, pickOther, readStyle, styleUrl, wordsKey } from './text.js';
+import { COLORS, STYLE_TITLE, UNSORTED, fold, groupTitle, isDrawn, isStyle, keywords, parseGroup, parseTitle, pickOther, readStyle, styleUrl, withBadges, wordsKey } from './text.js';
 import { plan } from './merge.js';
 import { ARCHIVE, DELETED, TRASH, isSpace, readList } from './list.js';
 import { signOf } from './signs.js';
@@ -95,11 +95,11 @@ async function locate(id) {
 const listSpaces = () => remembered('spaces', readSpaces);
 async function readSpaces() {
   const folders = (await subfolders((await root()).id)).filter(isSpace);
-  return Promise.all(folders.map(async (f) => {
+  return withBadges(await Promise.all(folders.map(async (f) => {
     const style = (await bookmarks.getChildren(f.id)).find((b) => isStyle(b.url));
     const look = readStyle(style?.url, f.title);
     return { id: f.id, name: f.title, fixed: f.title === UNSORTED, ...look, sign: isDrawn(look.icon) ? signOf(look.icon) : '' };
-  }));
+  })));
 }
 async function saveStyle(id, style) {
   const [first, ...extra] = (await bookmarks.getChildren(id)).filter((b) => isStyle(b.url));
@@ -219,12 +219,16 @@ const sameTabs = (rec, list, all) => {
  */
 async function linkGroup(g, list) {
   const [spaces, l] = await Promise.all([listSpaces(), links()]);
-  const parsed = parseTitle(g.title, spaces);
-  if (!parsed.name) return null; // "Work/" is still being typed
-  const home = isFolderName(parsed.name) && spaces.find((s) => s.name === parsed.space);
-  if (home && (await folderAt(home.id, parsed.name))) return null; // and so is "Work/Trips/", when there is a folder "Trips"
-  const taken = Object.entries(l).filter(([k]) => +k !== g.id).map(([, f]) => f);
+  const spaceOf = (parentId) => spaces.find((s) => s.id === parentId);
+  const find = async (f) => (await bookmarks.get(f).catch(() => []))[0];
   let id = l[g.id];
+  let node = id && (await find(id));
+  const home = spaceOf(node?.parentId)?.name;
+  const parsed = parseGroup(g.title, spaces, home === UNSORTED ? undefined : home);
+  if (!parsed.name) return null; // "Work/" is still being typed
+  const within = isFolderName(parsed.name) && spaces.find((s) => s.name === parsed.space);
+  if (within && (await folderAt(within.id, parsed.name))) return null; // and so is "Work/Trips/", when there is a folder "Trips"
+  const taken = Object.entries(l).filter(([k]) => +k !== g.id).map(([, f]) => f);
   let rec = null;
   const adopted = !id;
   if (id) rec = await read('local', RECORD + id);
@@ -232,12 +236,10 @@ async function linkGroup(g, list) {
     // After a restart: by the title it had, because another computer may have renamed the project since.
     const records = Object.entries(await storage.local.get(null)).filter(([k, r]) => k.startsWith(RECORD) && r.title === g.title);
     const hit = records.find(([k, r]) => !taken.includes(k.slice(RECORD.length)) && sameTabs(r, list));
-    if (hit) { id = hit[0].slice(RECORD.length); rec = hit[1]; }
+    if (hit) { id = hit[0].slice(RECORD.length); rec = hit[1]; node = await find(id); }
   }
   if (!rec?.items) rec = null;
-  let node = id && (await bookmarks.get(id).catch(() => []))[0];
   if (node?.url) node = null; // the id was handed to something else
-  const spaceOf = (parentId) => spaces.find((s) => s.id === parentId);
 
   if (node && !spaceOf(node.parentId)) {
     const [parent] = await bookmarks.get(node.parentId).catch(() => []);
