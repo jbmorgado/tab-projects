@@ -93,3 +93,16 @@ export function dropSpace(spaces, id, { home, where }) {
   const move = { id, before: next && !next.fixed ? next.id : null };
   return ordered(spaces, move).every((s, i) => s === list[i]) ? null : move;
 }
+
+// "ST-245" before "ST-3105", and capitals and accents make no difference.
+const { compare } = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+const heading = (b) => (b.title || b.url || '').replace(/^\s*\(\d+\+?\)\s*/, ''); // "(3) Inbox" is under I
+export const byTitle = (a, b) => compare(heading(a), heading(b));
+/**
+ * The ids of one workspace's projects and empty folders, in the order that shows what is directly in `path` sorted by name.
+ * What is deeper, and everything elsewhere, keeps its order. An empty path is the workspace itself.
+ */
+export function sorted(projects, path = '') {
+  const sort = (n) => ({ ...n, kids: n.path === path ? [...n.kids].sort((a, b) => compare(a.name, b.name)) : n.kids.map(sort) });
+  return inside(sort({ path: '', kids: tree(projects) })).map((p) => p.id);
+}

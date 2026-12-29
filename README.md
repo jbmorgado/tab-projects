@@ -7,6 +7,10 @@ or folder makes an empty one to drag projects into; that is an empty bookmark fo
 to order them, and workspaces the same way (by their heading, or their icon on the left). The order is that of the bookmark
 folders; Unsorted is always last.
 
+The A–Z button of a folder or workspace sorts the projects and folders directly in it by name, and “Sort tabs” under a project's ⋯ sorts
+its tabs. Only that one level changes. It sorts once, so you can still drag things afterwards; Undo is there for ten minutes or until
+you move something.
+
 - Build: `npm install && npm run build`, then load `dist/` at `brave://extensions` or `chrome://extensions` (Developer mode, Load unpacked).
 - `npm run release` runs the unit tests and the quick browser checks, and if they pass copies the build to `../tab-projects-app` (or `APP=<folder>`).
   Load the extension from there for everyday use, so that unfinished work doesn't reach it, and reload it on the extensions page after a release.

@@ -16,9 +16,10 @@ export default function Group({ project: p, node, name: label = p.name, space, s
   const [name, setName] = useState(p.name);
   const [spaceId, setSpaceId] = useState(p.spaceId);
   const isOpen = p.groupId != null;
+  const nested = node?.kids.length > 0;
   const edit = () => { setName(p.name); setSpaceId(p.spaceId); setMode('edit'); };
   // Projects nested under this one follow it.
-  const save = () => { setMode(''); send('place', { spaceId, items: node?.kids.length ? renamed(node, name) : [{ id: p.id, name }] }); };
+  const save = () => { setMode(''); send('place', { spaceId, items: nested ? renamed(node, name) : [{ id: p.id, name }] }); };
   const run = (cmd, args) => { setMode(''); send(cmd, { id: p.id, ...args }); };
   const count = `${p.pages.length} ${p.pages.length === 1 ? 'tab' : 'tabs'}`;
 
@@ -40,6 +41,7 @@ export default function Group({ project: p, node, name: label = p.name, space, s
           {p.archived || p.deleted ? <button onClick={() => run('restore')}>Restore</button> : <>
             <button onClick={edit}>Rename or move</button>
             <button onClick={() => run('archive')}>Archive</button></>}
+          {!p.deleted && (p.pages.length > 1 || nested) && <button title="By name" onClick={() => run('sort', nested && { spaceId: p.spaceId, path: node.path })}>{nested ? 'Sort tabs and groups' : 'Sort tabs'}</button>}
           <button className="danger" onClick={() => run(p.deleted ? 'purge' : 'remove')}>{p.deleted ? 'Delete for good' : 'Delete'}</button>
         </div>
       )}

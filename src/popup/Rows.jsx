@@ -1,5 +1,5 @@
 import { createContext, useContext, useState } from 'react';
-import { ChevronRight, Folder, FolderPlus, Pencil, Trash2 } from 'lucide-react';
+import { ArrowDownAZ, ChevronRight, Folder, FolderPlus, Pencil, Trash2 } from 'lucide-react';
 import { count, inside, isSlot, renamed } from '../tree.js';
 import Group from './Group.jsx';
 
@@ -29,6 +29,13 @@ export default function Rows({ nodes, space, spaceId }) {
   return nodes.map((n, i) => (
     <Row key={n.project?.id || n.path} node={n} space={space} spaceId={spaceId} prev={nodes[i - 1]} next={nodes[i + 1]} />
   ));
+}
+
+/** Sorts what is directly in a workspace or folder by name: its groups and folders, not what is in those. */
+export function Sort({ spaceId, path = '', nodes, name, className = 'more' }) {
+  const { send } = useContext(Tree);
+  if (nodes.length < 2) return null;
+  return <button className={className} data-key={`sort ${spaceId}/${path}`} aria-label={`Sort ${name}`} title="Sort by name" onClick={() => send('sort', { spaceId, path })}><ArrowDownAZ size={14} /></button>;
 }
 
 /** The button for a folder in a workspace or in another folder, and the field for its name, which goes where the folder will be. */
@@ -96,6 +103,7 @@ function FolderRow({ id, node, spaceId, shut, onToggle }) {
     <div className="head folder">
       <button className="fold" data-key={`fold ${id}`} aria-expanded={!shut} onClick={onToggle}><ChevronRight size={14} /><Folder size={14} /><b>{node.name}</b></button>
       <span className="n">{count([node])}</span>
+      <Sort spaceId={spaceId} path={node.path} nodes={node.kids} name={node.name} />
       {draggable && <AddFolder spaceId={spaceId} path={node.path} name={node.name} />}
       {draggable && node.folder && !node.kids.length && <button className="more" aria-label={`Delete folder ${node.path}`} title="Delete this empty folder" onClick={() => send('removeFolder', { id: node.folder.id })}><Trash2 size={13} /></button>}
       {draggable && <button className="more" aria-label={`Rename folder ${node.name}`} title="Rename folder" onClick={() => setName(node.path)}><Pencil size={13} /></button>}

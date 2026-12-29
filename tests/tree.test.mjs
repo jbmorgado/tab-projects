@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { applied, drop, dropSpace, inside, isFolderName, ordered, renamed, tree } from '../src/tree.js';
+import { applied, byTitle, drop, dropSpace, inside, isFolderName, ordered, renamed, sorted, tree } from '../src/tree.js';
 import { groupTitle, parseTitle } from '../src/text.js';
 
 const P = (...names) => names.map((name) => ({ id: name.toLowerCase(), name, spaceId: 'w', space: 'Work' }));
@@ -75,4 +75,22 @@ test('a folder made by hand is moved and renamed as a folder, with what is in it
   assert.deepEqual(renamed(at(ps, 'F'), 'H').map((i) => i.name), ['H/', 'H/x', 'H/G/']);
   assert.deepEqual(after(ps, 'F', { path: 'B', where: 'after' }), ['B', ['F', ['x', 'G']]]);
   assert.deepEqual(after(PF('E/', 'F/', 'F/x'), 'E', { path: 'F', where: 'into' }), [['F', ['E', 'x']]]);
+});
+
+test('sorting goes one level down: deeper and elsewhere everything stays', () => {
+  const ps = P('Zoo', 'b/two', 'élan', 'ST-3105', 'b/One', 'ST-245', 'b/deep/y', 'b/deep/X', 'Fox');
+  const by = (path) => show(tree(sorted(ps, path).map((id) => ps.find((p) => p.id === id))));
+  assert.deepEqual(by(''), [['b', ['two', 'One', ['deep', ['y', 'X']]]], 'élan', 'Fox', 'ST-245', 'ST-3105', 'Zoo']);
+  assert.deepEqual(by('b'), ['Zoo', ['b', [['deep', ['y', 'X']], 'One', 'two']], 'élan', 'ST-3105', 'ST-245', 'Fox']);
+  assert.deepEqual(by('b/deep'), ['Zoo', ['b', ['two', 'One', ['deep', ['X', 'y']]]], 'élan', 'ST-3105', 'ST-245', 'Fox']);
+  assert.equal(sorted(ps, 'gone').length, ps.length);
+});
+test('sorting keeps what belongs together: a project with others inside, and a folder made by hand', () => {
+  const ps = [...P('Trip/b', 'Trip', 'Trip/a', 'Car'), { id: 'hand', name: 'Boat/', folder: true, spaceId: 'w' }];
+  assert.deepEqual(sorted(ps), ['hand', 'car', 'trip', 'trip/b', 'trip/a']);
+  assert.deepEqual(sorted(ps, 'Trip'), ['trip', 'trip/a', 'trip/b', 'car', 'hand']);
+});
+test('tabs are sorted by title, without the number of unread messages', () => {
+  const t = (...titles) => titles.map((title) => ({ title })).sort(byTitle).map((b) => b.title);
+  assert.deepEqual(t('(3) Mail', 'news 10', 'News 9', 'Zebra', 'apple'), ['apple', '(3) Mail', 'News 9', 'news 10', 'Zebra']);
 });

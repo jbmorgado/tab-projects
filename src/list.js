@@ -9,8 +9,8 @@ export const ARCHIVE = '_Archive'; // holds <Workspace>/<Project>, like the root
 export const isSpace = (folder) => ![TRASH, DELETED, ARCHIVE].includes(folder.title);
 
 export async function readList(rootId) {
-  const [[top], { links = {}, closed }, { lastDeleted: last }, fileAccess, groups, tabs] = await Promise.all([
-    chrome.bookmarks.getSubTree(rootId), chrome.storage.session.get(['links', 'closed']), chrome.storage.local.get('lastDeleted'),
+  const [[top], { links = {}, closed, sorted }, { lastDeleted: last }, fileAccess, groups, tabs] = await Promise.all([
+    chrome.bookmarks.getSubTree(rootId), chrome.storage.session.get(['links', 'closed', 'sorted']), chrome.storage.local.get('lastDeleted'),
     chrome.extension.isAllowedFileSchemeAccess(), chrome.tabGroups.query({}), chrome.tabs.query({}),
   ]);
   const folders = (n) => (n?.children || []).filter((b) => !b.url);
@@ -38,8 +38,9 @@ export async function readList(rootId) {
   const deleted = folders(special(DELETED)).map((f) => ({ id: f.id, ...parseTitle(f.title, spaces), deleted: true, groupId: null, pages: pages(f) }));
   return {
     rootId, spaces, projects, removed, deleted, fileAccess,
-    // Only the most recent of the two is offered.
-    closed: closed && Date.now() - closed.at < 120000 && !(last?.at > closed.at) ? closed.id : null,
-    undo: last && Date.now() - last.at < 600000 ? deleted.find((p) => p.id === last.id)?.name ?? null : null,
+    // Only the most recent of these is offered.
+    closed: closed && Date.now() - closed.at < 120000 && !(last?.at > closed.at) && !(sorted?.at > closed.at) ? closed.id : null,
+    sorted: !!sorted && Date.now() - sorted.at < 600000 && !(last?.at > sorted.at) && !(closed?.at > sorted.at),
+    undo: last && Date.now() - last.at < 600000 && !(sorted?.at > last.at) ? deleted.find((p) => p.id === last.id)?.name ?? null : null,
   };
 }

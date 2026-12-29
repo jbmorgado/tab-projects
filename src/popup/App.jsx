@@ -9,7 +9,7 @@ import Group, { Favicon } from './Group.jsx';
 import SpaceEditor, { HUE } from './SpaceEditor.jsx';
 import { SpaceIcon } from './icons.jsx';
 import { early, inPanel, takePicture } from './picture.js';
-import Rows, { AddFolder, NewFolder, Tree, peek, useHome } from './Rows.jsx';
+import Rows, { AddFolder, NewFolder, Sort, Tree, peek, useHome } from './Rows.jsx';
 import { useDragging } from './useDragging.js';
 
 // What the popup showed last is kept in localStorage, the only storage that can be read before the first drawing.
@@ -35,7 +35,7 @@ export default function App({ typed, scrolled }) {
   const box = useRef(null);
 
   const busy = useRef(0); // commands under way: what the bookmarks say halfway one is not worth showing
-  const show = (d) => { setData(d); keep('list', { ...d, closed: null, undo: null }); }; // those two are only true for minutes
+  const show = (d) => { setData(d); keep('list', { ...d, closed: null, undo: null, sorted: false }); }; // those three are only true for minutes
   const send = async (cmd, args) => {
     busy.current++;
     const r = await chrome.runtime.sendMessage({ cmd, args }).finally(() => { busy.current--; });
@@ -62,7 +62,7 @@ export default function App({ typed, scrolled }) {
       if (busy.current || dragging.current) again(); else show(d);
     };
     const again = () => { clearTimeout(timer); timer = setTimeout(look, 120); }; // changes come in bursts
-    const stored = (c) => (c.links || c.closed || c.lastDeleted) && again();
+    const stored = (c) => (c.links || c.closed || c.lastDeleted || c.sorted) && again();
     const { bookmarks: b, tabGroups: g, storage: s } = chrome;
     const events = [b.onCreated, b.onRemoved, b.onChanged, b.onMoved, g.onCreated, g.onRemoved, g.onUpdated];
     for (const e of events) e.addListener(again);
@@ -143,7 +143,7 @@ export default function App({ typed, scrolled }) {
       const now = withGroup(p, p.groupId ?? 'opening');
       flushSync(() => { setQuery(''); setData(now); }); // never drawn on the screen: undone below, in the same go
       takePicture(document.getElementById('root'));
-      keep('list', { ...now, closed: null, undo: null });
+      keep('list', { ...now, closed: null, undo: null, sorted: false });
       flushSync(() => setQuery(query));
     }
     if (await send('open', { id: p.id, url })) window.close(); else back(false);
@@ -229,6 +229,7 @@ export default function App({ typed, scrolled }) {
         ) : data.undo && (
           <div className="notice"><span>Deleted “{data.undo}”</span><button onClick={() => send('undo')}>Undo</button></div>
         )}
+        {data.sorted && <div className="notice"><span>Sorted by name</span><button onClick={() => send('unsort')}>Undo</button></div>}
         {error && !editing && <div className="notice error">{error}</div>}
         {editing ? (
           <main><SpaceEditor key={editing.id || 'new'} space={editing} count={data.projects.filter((p) => p.spaceId === editing.id && !p.folder).length} error={error}
@@ -243,6 +244,7 @@ export default function App({ typed, scrolled }) {
             )}
             {(query || inArchive || inDeleted || space) && <h3>{query ? 'Results' : inArchive ? 'Archive' : inDeleted ? 'Deleted' : space.name}
               {space && !query && <button className="quiet" aria-label={`Edit ${space.name}`} title="Edit workspace" onClick={() => { setError(''); setEditing(space); }}><Pencil size={13} /></button>}
+              {space && !query && <Sort className="quiet" spaceId={space.id} nodes={sections[0].nodes} name={space.name} />}
               {space && !query && <AddFolder className="quiet" spaceId={space.id} name={space.name} />}
               {inDeleted && !query && rows.length + removed.length > 0 && (sure
                 ? <span className="sure"><button className="danger" onClick={() => { setSure(false); send('purge'); }}>Delete all for good</button><button onClick={() => setSure(false)}>Cancel</button></span>
@@ -287,6 +289,7 @@ function Space({ space, nodes, onEdit }) {
       <div className="head space" data-space={space.id} data-path="" {...handle}>
         <button className="fold" data-key={`fold ${key}`} aria-expanded={!shut} onClick={() => toggle(key)}><ChevronRight size={14} /><SpaceIcon icon={space.icon} size={15} /><b>{space.name}</b></button>
         <span className="n">{count(nodes)}</span>
+        <Sort spaceId={space.id} nodes={nodes} name={space.name} />
         {onEdit && <AddFolder spaceId={space.id} name={space.name} />}
         {onEdit && <button className="more" data-key={`edit ${key}`} aria-label={`Edit ${space.name}`} title="Edit workspace" onClick={onEdit}><Pencil size={13} /></button>}
       </div>

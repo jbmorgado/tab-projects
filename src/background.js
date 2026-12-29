@@ -6,7 +6,7 @@ import { plan } from './merge.js';
 import { ARCHIVE, DELETED, TRASH, isSpace, readList } from './list.js';
 import { signOf } from './signs.js';
 import { draggedPlace, planStrip, ranks } from './strip.js';
-import { isFolderName, tidyName } from './tree.js';
+import { byTitle, isFolderName, sorted, tidyName } from './tree.js';
 import { baseline, checkDeleted, note } from './savedGroups.js';
 
 const ROOT = 'Projects';
@@ -433,6 +433,17 @@ chrome.idle.onStateChanged.addListener(async (state) => {
   if (state !== 'active') for (const g of Object.keys(await read('session', 'waiting'))) { delete synced[g]; soon(+g); } // nothing else changed, so ask for a fresh look
 });
 
+/** Put what is in a bookmark folder in another order. now, order: the same ids. Only what is out of place moves. */
+async function reorder(parentId, now, order) {
+  now = [...now];
+  for (let i = 0; i < order.length; i++) {
+    if (now[i] === order[i]) continue;
+    await bookmarks.move(order[i], { parentId, index: i });
+    now.splice(now.indexOf(order[i]), 1);
+    now.splice(i, 0, order[i]);
+  }
+}
+
 /** Bring a project's tabs and links together. Without a group (it just closed) only the links are updated. */
 async function reconcile({ id, title, rec, list, pages, group, adopted }) {
   const pairs = await read('session', 'pairs');
@@ -454,14 +465,7 @@ async function reconcile({ id, title, rec, list, pages, group, adopted }) {
   if (p.trash.length || p.keepCopy.length) await toTrash(p.trash, p.keepCopy);
   const order = p.order.map((k) => (k.startsWith('tab:') ? made[k.slice(4)] : k)).filter((k) => !p.trash.includes(k));
   const now = [...pages.map((b) => b.id).filter((b) => !p.trash.includes(b)), ...Object.values(made)];
-  if (now.join() !== order.join()) {
-    for (let i = 0; i < order.length; i++) {
-      if (now[i] === order[i]) continue;
-      await bookmarks.move(order[i], { parentId: id, index: i });
-      now.splice(now.indexOf(order[i]), 1);
-      now.splice(i, 0, order[i]);
-    }
-  }
+  await reorder(id, now, order);
   // A title is only filled in once: titles that change by themselves ("(3) Inbox") would travel back and forth forever.
   for (const it of p.items) {
     const t = byId.get(it.tab);
@@ -980,6 +984,7 @@ async function moveOldDeleted() {
  * `before` they keep their position. A name with a slash shows as a folder.
  */
 async function place({ items, spaceId, before }) {
+  await storage.session.remove('sorted'); // going back would undo this too
   for (const { id, name } of items) {
     const title = tidyName(name);
     if (!title) throw new Error('Give it a name.');
@@ -1034,10 +1039,44 @@ async function placeSpace({ id, before }) {
   const at = before ? kids.findIndex((b) => b.id === before) : -1;
   await change(bookmarks.move(id, { parentId, index: at < 0 ? kids.length : at }));
 }
+/**
+ * Sort one thing by name, one level down: the tabs of the project `id`, and/or the projects and folders directly in `path` of a
+ * workspace (or of its folder in the archive). An open group follows the bookmarks, as after a change on another computer.
+ */
+async function sort({ id, spaceId, path }) {
+  const before = {};
+  const put = async (parentId, order) => { // what isn't listed, like the workspace's colour, goes first
+    const now = (await bookmarks.getChildren(parentId)).map((b) => b.id);
+    const next = [...now.filter((b) => !order.includes(b)), ...order];
+    if (now.join() === next.join()) return;
+    before[parentId] = now;
+    await reorder(parentId, now, next);
+  };
+  if (id) {
+    const g = openGroupOf(await links(), id);
+    if (g != null) await sync(g); // tabs moved a moment ago would otherwise win from the new order
+    await put(id, (await pagesOf(id)).sort(byTitle).map((b) => b.id));
+  }
+  if (spaceId) await put(spaceId, sorted((await list()).projects.filter((p) => p.spaceId === spaceId), path));
+  forget();
+  if (Object.keys(before).length) await storage.session.set({ sorted: { at: Date.now(), before } });
+}
+/** Back to the order before sorting. What was added since goes last, and what is gone stays gone. */
+async function unsort() {
+  const { sorted: last } = await storage.session.get('sorted');
+  await storage.session.remove('sorted');
+  for (const [id, order] of Object.entries(last?.before || {})) {
+    const g = openGroupOf(await links(), id);
+    if (g != null) await sync(g);
+    const now = (await bookmarks.getChildren(id).catch(() => [])).map((b) => b.id);
+    await reorder(id, now, [...order.filter((b) => now.includes(b)), ...now.filter((b) => !order.includes(b))]);
+  }
+  forget();
+}
 const editProject = ({ id, name, spaceId }) => place({ items: [{ id, name }], spaceId });
 
 // Opening the popup also looks for groups that were missed, instead of leaving them to the next minute's check.
-const commands = { list: () => { recheckAll(); }, open, store, archive, restore, remove, purge, undo, editProject, place, addFolder, removeFolder, placeSpace, saveSpace, removeSpace: ({ id }) => removeSpace(id) };
+const commands = { list: () => { recheckAll(); }, open, store, archive, restore, remove, purge, undo, editProject, place, addFolder, removeFolder, sort, unsort, placeSpace, saveSpace, removeSpace: ({ id }) => removeSpace(id) };
 chrome.runtime.onMessage.addListener((m, from, reply) => {
   if (m.cmd === 'dark') { paint(m.dark); return; }
   if (m.cmd === 'touched') { userTouched(from.tab.id, m.url); return; }
