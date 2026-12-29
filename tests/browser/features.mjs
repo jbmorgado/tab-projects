@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { readdirSync, readFileSync } from 'node:fs';
 import { start, sleep as pause, quiet as sleep } from './lib.mjs';
 import { evalIn } from './cdp.mjs';
 const L = await start();
@@ -136,6 +137,8 @@ await reload(); await type('.find input', 'reading made-up'); ck('search finds w
 // Words as they were stored up to 0.13 are encrypted at the start.
 await page(`chrome.storage.local.get(null).then(o=>chrome.storage.local.remove(Object.keys(o).filter(k=>k.startsWith('x:')))).then(()=>chrome.storage.local.set({'w:http://localhost:8799/words/other':{at:Date.now(),words:'oldfashioned '.repeat(30)}})).then(()=>chrome.storage.session.remove('started')).then(()=>chrome.runtime.sendMessage({cmd:'list'}))`);
 let o; for (let i = 0; i < 160; i++) { await sleep(500); o = await kept(); if (o.length && !o.some(([k]) => k.startsWith('w:'))) break; }
+const box = `${process.env.PROFILE}/Default/Local Extension Settings/${L.tgm}`; const files = readdirSync(box).map((f) => readFileSync(`${box}/${f}`, 'latin1')).join('');
+ck('…and nothing of them is left in the files, but all else is', !/oldfashioned|w:http/.test(files) && files.includes('x:') && await page(`chrome.storage.local.get(null).then((o) => !!o.browserFolders && Object.keys(o).some((k) => k.startsWith('b:')))`), files.length);
 await reload(); await type('.find input', 'oldfashioned'); ck('words from an older version are encrypted, and still found', !/oldfashioned|localhost/.test(JSON.stringify(o)) && o.length > 0 && /Reading/.test(await text()), [o, await text()]);
 const id = (await project('Reading')).id; await cmd('remove', { id }); await sleep(500);
 const mine = o.find(([, v]) => v.long)?.[0]; const left = await kept(); ck('deleting a project forgets its page words', mine && !left.some(([k]) => k === mine), [mine, left]);

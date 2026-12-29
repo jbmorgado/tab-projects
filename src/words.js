@@ -79,10 +79,17 @@ export async function keepWords(urls) {
   const stale = Object.keys(await local.get(null)).filter((k) => isOld(k) || (k.startsWith(PREFIX) && !keep.has(k)));
   if (stale.length) await local.remove(stale);
 }
+/**
+ * Encrypts what an older version stored, and takes it out of the files as well: a removed value stays in those until the browser
+ * tidies them up, some day. Only emptying the storage deletes the files, so everything else is written back. `clean` says it was done.
+ */
 export async function encryptOld() {
-  const old = Object.entries(await local.get(null)).filter(([k]) => isOld(k));
-  if (!old.length) return;
+  const all = await local.get(null);
+  const old = Object.entries(all).filter(([k]) => isOld(k));
+  if (all.clean && !old.length) return;
   const keys = await ownKeys();
-  await local.set(Object.fromEntries(await Promise.all(old.map(([k, { at, words }]) => seal(keys, k.slice(2), words || '', at)))));
-  await local.remove(old.map(([k]) => k));
+  const rest = Object.fromEntries(Object.entries(all).filter(([k]) => !isOld(k)));
+  const sealed = await Promise.all(old.map(([k, { at, words }]) => seal(keys, k.slice(2), words || '', at)));
+  // Not one after the other: both are on their way before anything can stop this worker.
+  await Promise.all([local.clear(), local.set({ ...rest, ...Object.fromEntries(sealed), clean: true })]);
 }
