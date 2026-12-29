@@ -30,6 +30,8 @@ ck('to begin with there is no folder', v.AI.join() === 'Tests', v);
 await click('[aria-label="New folder in AI"]'); await type('projects'); await sleep(2000);
 v = [await marks(), await rows()]; ck('the button in a workspace makes an empty folder, on top', v[0].AI.join() === 'projects/,Tests' && v[1] === 'projects,Tests,Shed', v);
 v = await page(`[...document.querySelectorAll('.head.space')].map(e=>e.querySelector('.n').textContent).join()`); ck('it does not count as a project', v === '1,1', v);
+v = await page(`(()=>{const f=document.querySelector('.head.folder .fold'),p=f.appendChild(document.createElement('i'));p.style.color='light-dark(var(--hue), color-mix(in srgb, var(--hue) 60%, #fff))';const c=[f.querySelectorAll('svg')[1],p,f.querySelector('svg')].map(e=>getComputedStyle(e).color);p.remove();return c})()`);
+ck('its icon has the colour of the workspace', v[0] === v[1] && v[0] !== v[2], v);
 await click('[aria-label="New folder in AI"]'); await type('Projects'); await pause(1200);
 v = [await marks(), await page(`document.querySelector('.error')?.textContent`)]; ck('the same name again is refused, and says so', v[0].AI.length === 2 && /already/.test(v[1]), v);
 await page(`document.querySelector('.menu input').dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}))`); await pause(300);
