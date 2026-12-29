@@ -3,9 +3,10 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 
-// A window with a group label and its tabs, in the line style of Brave's own toolbar icons.
+// A project folder with columns of tabs in it, like a project board, in the line style of Brave's own toolbar icons.
 const glyph = (c, width, more = '') => `<g ${more} fill="none" stroke="${c}" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round">
-  <rect x="3" y="4" width="18" height="16" rx="3"/><rect x="6" y="7" width="7.5" height="3.8" rx="1.4" fill="${c}" stroke="none"/><path d="M7 14h9.5M7 17h6"/></g>`;
+  <path d="M3 18V6a2 2 0 0 1 2-2h4.2a2 2 0 0 1 1.5.7l1.8 2.1H19a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>
+  <g fill="${c}" stroke="none"><rect x="6" y="10" width="3.2" height="7" rx="1"/><rect x="10.4" y="10" width="3.2" height="3.6" rx="1"/><rect x="14.8" y="10" width="3.2" height="5.4" rx="1"/></g></g>`;
 const tile = '<rect width="24" height="24" rx="5.5" fill="#1a73e8"/>' + glyph('#fff', 1.6, 'transform="translate(3 3) scale(.75)"');
 const large = 'transform="translate(-2.4 -2.4) scale(1.2)"'; // as wide as the icons next to it
 const icons = [16, 32, 48].flatMap((n) => [[`light-${n}`, n, glyph('#5f6368', 1.6, large)], [`dark-${n}`, n, glyph('#d0d3d9', 1.6, large)]]);

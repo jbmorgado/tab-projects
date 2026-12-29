@@ -73,3 +73,9 @@ include the checks that press the browser's own menu items; those need macOS Acc
 - `npm run test:sync` links two empty Brave profiles through the real Brave Sync, with a temporary account that it deletes afterwards.
 - `node build/draw-icons.mjs "<path to Chrome or Brave>"` draws the toolbar icon again. A hidden page (`theme.html`) tells whether the toolbar is dark.
 - Workspace icons are from [Lucide](https://lucide.dev) (ISC licence). `build/icons.js` picks which ones are offered.
+
+## Licence
+
+Copyright © 2026 J. Bruno Morgado. The source is public under the [PolyForm Noncommercial License 1.0.0](LICENSE.md): anyone may use,
+change and share it for noncommercial purposes. For commercial use, ask first by opening an issue.
+Contributions are welcome under the terms in [CONTRIBUTING.md](CONTRIBUTING.md).
