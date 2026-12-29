@@ -16,7 +16,10 @@ folders; Unsorted is always last.
 - `_Archive` holds archived projects. `_Deleted` keeps the last 50 deleted ones, named `<Workspace> · <Project>`, and `_Removed` the last
   200 links taken out of projects. The Deleted view lists both, without links that are open or in a project, and can restore them or
   delete them for good.
-- Page search keeps up to 300 words per project page in the extension's local storage, unencrypted.
+- Page search keeps up to 300 words per project page in the extension's local storage, encrypted together with the page's address
+  (`src/words.js`). Each browser makes its own key, which never leaves it, so there is no password. The browser keeps that key in the same
+  profile: it stops anyone reading or searching the files, but not a program that copies the whole profile and takes it apart. For a
+  lost computer, turn on disk encryption. Bookmarks, with their titles and addresses, are stored by the browser as they are.
 
 ## Saving
 

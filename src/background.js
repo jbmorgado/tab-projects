@@ -1,6 +1,7 @@
 // A named tab group mirrors the bookmark folder Other Bookmarks/Projects/<Workspace>/<Project>. The browser's own sync
 // carries the bookmarks to other computers, and their changes come back to the open groups from there (see merge.js).
 import { COLORS, STYLE_TITLE, UNSORTED, fold, groupTitle, isDrawn, isStyle, keywords, parseGroup, parseTitle, pickOther, readStyle, styleUrl, withBadges, wordsKey } from './text.js';
+import { encryptOld, isRead, keepWords, saveWords } from './words.js';
 import { plan } from './merge.js';
 import { ARCHIVE, DELETED, TRASH, isSpace, readList } from './list.js';
 import { signOf } from './signs.js';
@@ -803,15 +804,13 @@ tabGroups.onRemoved.addListener((g) => {
 async function indexPages(list) {
   for (const t of list) {
     if (!/^https?:/.test(t.url) || t.status !== 'complete' || t.discarded) continue;
-    const key = wordsKey(t.url);
-    const old = await read('local', key);
-    if (old.at > Date.now() - DAY && old.words.length > 200) continue; // short entries were probably still loading
     try {
+      if (await isRead(t.url, DAY)) continue;
       const [{ result }] = await chrome.scripting.executeScript({
         target: { tabId: t.id },
         func: () => ({ url: location.href, text: (document.body?.innerText || '').slice(0, 200000) }),
       });
-      if (wordsKey(result.url) === key) await storage.local.set({ [key]: { at: Date.now(), words: keywords(result.text) } });
+      if (wordsKey(result.url) === wordsKey(t.url)) await saveWords(t.url, keywords(result.text));
     } catch { /* pages the browser protects can't be read */ }
   }
 }
@@ -824,10 +823,9 @@ function pruneSoon() {
 
 /** Forget the words of pages that are no longer in a project. */
 async function pruneWords() {
-  const keep = new Set();
-  for (const s of [...(await listSpaces()), ...(await subfolders((await archiveRoot()).id))]) for (const p of await subfolders(s.id)) for (const b of await pagesOf(p.id)) keep.add(wordsKey(b.url));
-  const stale = Object.keys(await storage.local.get(null)).filter((k) => k.startsWith('w:') && !keep.has(k));
-  if (stale.length) await storage.local.remove(stale);
+  const keep = [];
+  for (const s of [...(await listSpaces()), ...(await subfolders((await archiveRoot()).id))]) for (const p of await subfolders(s.id)) for (const b of await pagesOf(p.id)) keep.push(b.url);
+  await keepWords(keep);
 }
 
 // ---- Commands from the popup ----
@@ -1059,6 +1057,7 @@ function startSoon(delay = 500) {
     if ((await storage.session.get('started')).started) return;
     await moveOldStyles();
     await moveOldDeleted();
+    await encryptOld().catch((e) => logProblem(`words: ${e.message}`));
     if (!reloaded) await restoreBackups();
     await storage.session.set({ started: true });
     draggedGroup = null; // restoring the last session isn't dragging

@@ -2,7 +2,7 @@
 // survive, although the crash backup still holds the old links. Then a crash, where the backup is needed.
 import { spawn } from 'node:child_process';
 import { start, sleep } from './lib.mjs';
-import { targets } from './cdp.mjs';
+import { evalIn, targets } from './cdp.mjs';
 const { BIN, PROFILE, BPID, EXTS } = process.env;
 let bad = 0, pid = +BPID, p;
 const ck = (n, ok, x) => { if (!ok) bad++; console.log(ok ? 'PASS' : 'FAIL', n, ok ? '' : JSON.stringify(x)); };
@@ -23,6 +23,12 @@ const again = async () => {
 };
 await L.mk('Work/Trip', 'blue', ['r/1', 'r/2', 'r/3']);
 await sleep(9000);
+// Which pages have stored words. The names are made with this browser's key: with another key they would all be replaced.
+const read = async () => {
+  const { targetId } = await L.c.send('Target.createTarget', { url: `chrome-extension://${L.tgm}/popup.html`, background: true }); await sleep(1500);
+  try { return await evalIn(L.c, targetId, `chrome.storage.local.get(null).then((o) => Object.keys(o).filter((k) => k.startsWith('x:')))`); } finally { await L.c.send('Target.closeTarget', { targetId }); }
+};
+const before = await read();
 await fresh();
 await L.c.send('Browser.close').catch(() => {});
 await sleep(4000);
@@ -38,6 +44,7 @@ console.log('   changed', ((Date.now() - t0) / 1000).toFixed(1), 's after the br
 await sleep(14000);
 let v = [await links(), await tabs()];
 ck('restarted with old tabs: newer links win over the backup', v.every((x) => JSON.stringify(x) === '["r/1-newer","r/3"]'), v);
+v = await read(); ck('the key for the words of pages survives a restart', before.length === 3 && before.some((k) => v.includes(k)), [before, v]);
 await L.h(async (U) => { const t = (await chrome.tabs.query({ url: U + 'r/3' }))[0]; await chrome.tabs.update(t.id, { url: U + 'r/3-last' }); }, U);
 await sleep(1600);
 await fresh();

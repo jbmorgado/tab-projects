@@ -130,9 +130,14 @@ ck('deleting a workspace moves its projects to Unsorted', !('Job' in t) && t['Un
 
 // Page text: a word that appears only in the body of the page.
 await L.mk('AI/Reading', 'red', ['words/zeppelin', 'words/other']); await sleep(4500);
-const words = await page(`chrome.storage.local.get(null).then(o=>Object.fromEntries(Object.entries(o).filter(([k])=>k.startsWith('w:')).map(([k,v])=>[k,v.words])))`);
+const kept = () => page(`chrome.storage.local.get(null).then(o=>Object.entries(o).filter(([k])=>/^[wx]:/.test(k)))`);
+const words = await kept(); ck('the words of pages are stored encrypted', words.length >= 2 && words.every(([k]) => k.startsWith('x:')) && !/zeppelin|reading|made-up|localhost/i.test(JSON.stringify(words)), words);
 await reload(); await type('.find input', 'reading made-up'); ck('search finds words inside a page', /In the text of/.test(await text()) && /Reading/.test(await text()), [await text(), words]);
+// Words as they were stored up to 0.13 are encrypted at the start.
+await page(`chrome.storage.local.get(null).then(o=>chrome.storage.local.remove(Object.keys(o).filter(k=>k.startsWith('x:')))).then(()=>chrome.storage.local.set({'w:http://localhost:8799/words/other':{at:Date.now(),words:'oldfashioned '.repeat(30)}})).then(()=>chrome.storage.session.remove('started')).then(()=>chrome.runtime.sendMessage({cmd:'list'}))`);
+let o; for (let i = 0; i < 160; i++) { await sleep(500); o = await kept(); if (o.length && !o.some(([k]) => k.startsWith('w:'))) break; }
+await reload(); await type('.find input', 'oldfashioned'); ck('words from an older version are encrypted, and still found', !/oldfashioned|localhost/.test(JSON.stringify(o)) && o.length > 0 && /Reading/.test(await text()), [o, await text()]);
 const id = (await project('Reading')).id; await cmd('remove', { id }); await sleep(500);
-const left = await page(`chrome.storage.local.get(null).then(o=>Object.keys(o).filter(k=>k.includes('/words/')))`); ck('deleting a project forgets its page words', left.length === 0, left);
+const mine = o.find(([, v]) => v.long)?.[0]; const left = await kept(); ck('deleting a project forgets its page words', mine && !left.some(([k]) => k === mine), [mine, left]);
 await L.c.send('Target.closeTarget', { targetId: pop.targetId });
 console.log(bad ? `${bad} FAILED` : 'ALL PASSED'); L.c.close(); process.exitCode = bad ? 1 : 0;

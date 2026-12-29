@@ -3,6 +3,7 @@ import { flushSync } from 'react-dom';
 import { Archive, ChevronRight, Layers, PanelRight, PictureInPicture2, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
 import { readList } from '../list.js';
 import { fold, search } from '../text.js';
+import { readWords } from '../words.js';
 import { applied, count, drop, dropSpace, inside, ordered, tree } from '../tree.js';
 import Group, { Favicon } from './Group.jsx';
 import SpaceEditor, { HUE } from './SpaceEditor.jsx';
@@ -92,7 +93,7 @@ export default function App({ typed, scrolled }) {
   // An icon that isn't on the toolbar slides into it before the popup opens: about 340 ms instead of 110. Only a person can pin it.
   const tip = (on) => { setUnpinned(on); keep('unpinned', on); };
   useEffect(() => { if (!inPanel && !kept('noPinTip', false)) chrome.action.getUserSettings().then((s) => tip(!s.isOnToolbar), () => {}); }, []);
-  useEffect(() => { if (query && !words) chrome.storage.local.get(null).then(setWords); }, [query]);
+  useEffect(() => { if (query && !words) readWords().then(setWords, () => {}); }, [query]);
   useEffect(() => { current.current?.scrollIntoView({ block: 'nearest' }); }, [selected]);
 
   const go = (id) => { setView(id); setEditing(null); setAdding(null); setSelected(0); setError(''); setSure(false); keep('view', id); };
