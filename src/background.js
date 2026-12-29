@@ -5,7 +5,7 @@ import { plan } from './merge.js';
 import { ARCHIVE, DELETED, TRASH, isSpace, readList } from './list.js';
 import { signOf } from './signs.js';
 import { draggedPlace, planStrip, ranks } from './strip.js';
-import { tidyName } from './tree.js';
+import { isFolderName, tidyName } from './tree.js';
 import { baseline, checkDeleted, note } from './savedGroups.js';
 
 const ROOT = 'Projects';
@@ -159,7 +159,8 @@ async function saveSpace({ id, name, color, icon }) {
 async function removeSpace(id) {
   const space = (await listSpaces()).find((s) => s.id === id);
   if (!space || space.fixed) return;
-  const projects = await subfolders(id);
+  const projects = [];
+  for (const p of await subfolders(id)) if (!(await isEmptyFolder(p))) projects.push(p);
   if (projects.length) {
     const target = await ensureSpace(UNSORTED);
     for (const p of projects) await moveProject(p, target.id);
@@ -167,6 +168,13 @@ async function removeSpace(id) {
   await change(bookmarks.removeTree(id));
   await refreshGroups();
 }
+
+/** A folder made by hand (see tree.js), and not a project whose name happens to end that way. */
+const isEmptyFolder = async (node) => isFolderName(node.title) && !(await bookmarks.getChildren(node.id)).length;
+const folderAt = async (parentId, path) => {
+  for (const f of await subfolders(parentId)) if (tidyName(f.title) === tidyName(path) && (await isEmptyFolder(f))) return f;
+  return null;
+};
 
 async function moveProject(p, parentId, name = p.title) {
   await storage.local.remove(BACKUP + p.id);
@@ -213,6 +221,8 @@ async function linkGroup(g, list) {
   const [spaces, l] = await Promise.all([listSpaces(), links()]);
   const parsed = parseTitle(g.title, spaces);
   if (!parsed.name) return null; // "Work/" is still being typed
+  const home = isFolderName(parsed.name) && spaces.find((s) => s.name === parsed.space);
+  if (home && (await folderAt(home.id, parsed.name))) return null; // and so is "Work/Trips/", when there is a folder "Trips"
   const taken = Object.entries(l).filter(([k]) => +k !== g.id).map(([, f]) => f);
   let id = l[g.id];
   let rec = null;
@@ -972,21 +982,48 @@ async function moveOldDeleted() {
 async function place({ items, spaceId, before }) {
   for (const { id, name } of items) {
     const title = tidyName(name);
-    if (!title) throw new Error('Give the project a name.');
+    if (!title) throw new Error('Give it a name.');
     const { project, archived } = await locate(id);
     if (archived) return;
     const parentId = spaceId || project.parentId;
+    if (await isEmptyFolder(project)) {
+      const same = await folderAt(parentId, title);
+      if (same && same.id !== id) { await change(bookmarks.remove(id)); continue; } // the two become one
+      if (project.title !== `${title}/`) await bookmarks.update(id, { title: `${title}/` });
+      await putBefore(id, project.parentId, parentId, before);
+      continue;
+    }
     await storage.local.remove(BACKUP + id);
     const free = await freeName(parentId, title, id);
     if (free !== project.title) await bookmarks.update(id, { title: free });
-    if (before !== undefined || parentId !== project.parentId) {
-      const kids = await bookmarks.getChildren(parentId);
-      const at = before ? kids.findIndex((b) => b.id === before) : -1;
-      await bookmarks.move(id, { parentId, index: at < 0 ? kids.length : at });
-    }
+    await putBefore(id, project.parentId, parentId, before);
     const g = openGroupOf(await links(), id);
     if (g != null) await dress(g, id);
   }
+}
+async function putBefore(id, from, parentId, before) {
+  if (before === undefined && parentId === from) return;
+  const kids = await bookmarks.getChildren(parentId);
+  const at = before ? kids.findIndex((b) => b.id === before) : -1;
+  await bookmarks.move(id, { parentId, index: at < 0 ? kids.length : at });
+}
+/** An empty folder in a workspace, or in its folder `path`: as the first one there, where its name was typed. */
+async function addFolder({ spaceId, path = '', name }) {
+  if (!tidyName(name)) throw new Error('Give the folder a name.');
+  if (!(await listSpaces()).some((s) => s.id === spaceId)) throw new Error('That workspace is gone.');
+  const full = tidyName(`${path}/${name}`);
+  const kids = await bookmarks.getChildren(spaceId);
+  const under = (title, at) => fold(`${tidyName(title)}/`).startsWith(fold(`${at}/`));
+  if (kids.some((b) => !b.url && under(b.title, full))) throw new Error(`There is already a “${full}” here.`);
+  const own = path ? kids.findIndex((b) => !b.url && isFolderName(b.title) && tidyName(b.title) === path) : -1;
+  const first = kids.findIndex((b) => !b.url && (!path || under(b.title, path)));
+  const index = own >= 0 ? own + 1 : first >= 0 ? first : kids.length;
+  await change(bookmarks.create({ parentId: spaceId, index, title: `${full}/` }));
+}
+async function removeFolder({ id }) {
+  const [f] = await bookmarks.get(id);
+  if (!(await isEmptyFolder(f))) throw new Error('That is not an empty folder.');
+  await change(bookmarks.remove(id));
 }
 /** Put a workspace in front of the workspace `before`, or last when that is null. */
 async function placeSpace({ id, before }) {
@@ -1000,7 +1037,7 @@ async function placeSpace({ id, before }) {
 const editProject = ({ id, name, spaceId }) => place({ items: [{ id, name }], spaceId });
 
 // Opening the popup also looks for groups that were missed, instead of leaving them to the next minute's check.
-const commands = { list: () => { recheckAll(); }, open, store, archive, restore, remove, purge, undo, editProject, place, placeSpace, saveSpace, removeSpace: ({ id }) => removeSpace(id) };
+const commands = { list: () => { recheckAll(); }, open, store, archive, restore, remove, purge, undo, editProject, place, addFolder, removeFolder, placeSpace, saveSpace, removeSpace: ({ id }) => removeSpace(id) };
 chrome.runtime.onMessage.addListener((m, from, reply) => {
   if (m.cmd === 'dark') { paint(m.dark); return; }
   if (m.cmd === 'touched') { userTouched(from.tab.id, m.url); return; }

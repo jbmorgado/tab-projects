@@ -2,7 +2,8 @@
 
 An extension for Brave and Chrome. A named tab group saves itself as a bookmark folder:
 `Other Bookmarks/Projects/<Workspace>/<Project>`. Name a group `Work/Something` to start one, or `Work/Trips/Ferry` to put it in a folder.
-Folders exist in the plugin only: in the bookmarks that is one folder called `Trips/Ferry`. Click a project to open it in the tab strip, and click it again to save and close it; the plugin stays open. Enter, or “Go to it” under ⋯, opens it and goes there. Drop a project on another to put it inside. Drag projects, or use Alt+↑ and Alt+↓,
+Folders exist in the plugin only: in the bookmarks that is one folder called `Trips/Ferry`. The folder button of a workspace
+or folder makes an empty one to drag projects into; that is an empty bookmark folder called `Trips/`, and it stays until you delete it. Click a project to open it in the tab strip, and click it again to save and close it; the plugin stays open. Enter, or “Go to it” under ⋯, opens it and goes there. Drop a project on another to put it inside. Drag projects, or use Alt+↑ and Alt+↓,
 to order them, and workspaces the same way (by their heading, or their icon on the left). The order is that of the bookmark
 folders; Unsorted is always last.
 

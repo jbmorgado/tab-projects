@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { applied, drop, dropSpace, ordered, renamed, tree } from '../src/tree.js';
+import { applied, drop, dropSpace, inside, isFolderName, ordered, renamed, tree } from '../src/tree.js';
 import { groupTitle, parseTitle } from '../src/text.js';
 
 const P = (...names) => names.map((name) => ({ id: name.toLowerCase(), name, spaceId: 'w', space: 'Work' }));
@@ -60,4 +60,19 @@ test('workspaces: bookmark order, Unsorted always last', () => {
   assert.equal(go('WUH', 'W', 'U', 'after'), 'HWU');
   assert.deepEqual(dropSpace(S(...'WUH'), 'W', { home: 'H', where: 'after' }), { id: 'W', before: null });
   for (const [id, home, where] of [['W', 'W', 'after'], ['W', 'H', 'before'], ['H', 'W', 'after'], ['U', 'W', 'before'], ['W', 'gone', 'after']]) assert.equal(go('WHU', id, home, where), null); // no change
+});
+
+const PF = (...names) => P(...names).map((p) => ({ ...p, folder: isFolderName(p.name) }));
+test('a folder made by hand is there without projects, and stays when the last one leaves', () => {
+  assert.deepEqual([isFolderName('F/'), isFolderName('F/x'), isFolderName('/'), isFolderName('F')], [true, false, false, false]);
+  const [f] = tree(PF('F/', 'B'));
+  assert.deepEqual([f.name, f.project, f.kids, inside(f).map((p) => p.name)], ['F', null, [], ['F/']]);
+  assert.deepEqual(after(PF('F/', 'B'), 'B', { path: 'F', where: 'into' }), [['F', ['B']]]);
+  assert.deepEqual(after(PF('F/', 'F/x', 'B'), 'F/x', { path: 'B', where: 'after' }), ['F', 'B', 'x']);
+});
+test('a folder made by hand is moved and renamed as a folder, with what is in it', () => {
+  const ps = PF('F/', 'F/x', 'F/G/', 'B');
+  assert.deepEqual(renamed(at(ps, 'F'), 'H').map((i) => i.name), ['H/', 'H/x', 'H/G/']);
+  assert.deepEqual(after(ps, 'F', { path: 'B', where: 'after' }), ['B', ['F', ['x', 'G']]]);
+  assert.deepEqual(after(PF('E/', 'F/', 'F/x'), 'E', { path: 'F', where: 'into' }), [['F', ['E', 'x']]]);
 });

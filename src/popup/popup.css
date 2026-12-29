@@ -56,7 +56,8 @@ li button:hover { background: color-mix(in srgb, var(--hue) 14%, transparent); }
 .fold svg, .fold .dot { flex: none; color: var(--dim); } .fold[aria-expanded=true] > svg:first-child { transform: rotate(90deg); } .fold > svg:first-child { margin: 0 2px; }
 .folder b { font-weight: 500; } .space b { font-weight: 650; } .space svg:not(:first-child) { color: light-dark(var(--hue), color-mix(in srgb, var(--hue) 60%, #fff)); }
 section + section { margin-top: 3px; } .kids { margin-left: 9px; padding-left: 5px; border-left: 1.5px solid color-mix(in srgb, var(--hue) 35%, transparent); }
-.folder .more, .space .more { visibility: hidden; } .head:hover .more, .head .more:focus-visible { visibility: visible; }
+/* Hidden ones take no space, so that all the numbers are in line, but can still be reached with the keyboard. */
+.head:is(.folder, .space):not(:hover, :focus-within) .more { width: 0; margin-left: -4px; opacity: 0; overflow: hidden; }
 main, .spaces, .row, .head.space, section, .ri { position: relative; } .row, .head.space { user-select: none; }
 /* Dragging: the label itself is at the pointer, and an outline of it in the list, at the place it would get. */
 .slot { min-height: 25px; display: flex; align-items: center; padding-left: 22px; border-radius: 7px; background: color-mix(in srgb, var(--hue) 14%, transparent); } .slot .label { opacity: .55; } .slot .label > span { border-style: dashed; }

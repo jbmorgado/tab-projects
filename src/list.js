@@ -1,5 +1,6 @@
 // Everything the popup shows, read straight from the bookmarks. The popup calls this itself: asking the background
 // worker means waiting for it to wake up and to finish what it is saving.
+import { isFolderName } from './tree.js';
 import { UNSORTED, isStyle, parseTitle, readStyle } from './text.js';
 
 export const TRASH = '_Removed'; // links taken out of projects
@@ -20,7 +21,10 @@ export async function readList(rootId) {
   const special = (title) => folders(top).find((f) => f.title === title);
   const projects = [];
   const add = (s, archived) => {
-    for (const p of folders(s)) projects.push({ id: p.id, spaceId: s.id, space: s.title, archived, name: p.title, groupId: group[p.id] ?? null, pages: pages(p) });
+    for (const p of folders(s)) {
+      const project = { id: p.id, spaceId: s.id, space: s.title, archived, name: p.title, groupId: group[p.id] ?? null, pages: pages(p) };
+      projects.push({ ...project, folder: isFolderName(p.title) && !project.pages.length && project.groupId == null });
+    }
   };
   const spaces = folders(top).filter(isSpace).map((f) => {
     add(f, false);

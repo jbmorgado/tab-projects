@@ -3,12 +3,12 @@ import { flushSync } from 'react-dom';
 import { Archive, ChevronRight, Layers, PanelRight, PictureInPicture2, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
 import { readList } from '../list.js';
 import { fold, search } from '../text.js';
-import { applied, drop, dropSpace, inside, ordered, tree } from '../tree.js';
+import { applied, count, drop, dropSpace, inside, ordered, tree } from '../tree.js';
 import Group, { Favicon } from './Group.jsx';
 import SpaceEditor, { HUE } from './SpaceEditor.jsx';
 import { SpaceIcon } from './icons.jsx';
 import { early, inPanel, takePicture } from './picture.js';
-import Rows, { Tree, peek, useHome } from './Rows.jsx';
+import Rows, { AddFolder, NewFolder, Tree, peek, useHome } from './Rows.jsx';
 import { useDragging } from './useDragging.js';
 
 // What the popup showed last is kept in localStorage, the only storage that can be read before the first drawing.
@@ -25,6 +25,7 @@ export default function App({ typed, scrolled }) {
   const [view, setView] = useState(() => kept('view', 'all')); // a workspace id, "all", "archive" or "deleted"
   const [folded, setFolded] = useState(() => new Set(kept('folded', [])));
   const [editing, setEditing] = useState(null); // a workspace, or {} for a new one
+  const [adding, setAdding] = useState(null); // where a folder is being made: {spaceId, path}
   const [selected, setSelected] = useState(0);
   const [error, setError] = useState('');
   const [sure, setSure] = useState(false); // asked to empty the deleted ones
@@ -94,7 +95,7 @@ export default function App({ typed, scrolled }) {
   useEffect(() => { if (query && !words) chrome.storage.local.get(null).then(setWords); }, [query]);
   useEffect(() => { current.current?.scrollIntoView({ block: 'nearest' }); }, [selected]);
 
-  const go = (id) => { setView(id); setEditing(null); setSelected(0); setError(''); setSure(false); keep('view', id); };
+  const go = (id) => { setView(id); setEditing(null); setAdding(null); setSelected(0); setError(''); setSure(false); keep('view', id); };
   const { drag, target, begin } = useDragging((target, dragged) => dropOn(target, dragged));
   dragging.current = !!drag;
   // While something is dragged, everything is drawn as it would be after letting go.
@@ -116,7 +117,7 @@ export default function App({ typed, scrolled }) {
   // Otherwise: workspaces, with their folders and projects inside, in the order the user gave them.
   const { found, sections, rows, archivedHits } = useMemo(() => {
     if (inDeleted) { const found = search(data?.deleted || [], query, {}); return { found, sections: [], rows: found, archivedHits: 0 }; }
-    const hits = search(projects, query, words || {});
+    const hits = search(query ? projects.filter((p) => !p.folder) : projects, query, words || {});
     const shown = hits.filter((p) => p.archived === inArchive);
     const archivedHits = query && !inArchive ? hits.filter((p) => p.archived).length : 0;
     if (query) return { found: shown, sections: [], rows: shown, archivedHits };
@@ -159,6 +160,14 @@ export default function App({ typed, scrolled }) {
     setFolded(next);
     keep('folded', [...next]);
   };
+  /** It is shown where it was made, so what it is in has to be unfolded. */
+  const addFolder = async (args) => {
+    if (!(await send('addFolder', args))) return false;
+    const at = `${args.spaceId}/${args.path}/`;
+    const next = [...folded].filter((key) => !at.startsWith(key.endsWith('/') ? key : `${key}/`));
+    if (next.length < folded.size) { setFolded(new Set(next)); keep('folded', next); }
+    return true;
+  };
   const dropOn = (target, dragged) => {
     if (dragged.home) {
       const m = dropSpace(data.spaces, dragged.home, target);
@@ -190,15 +199,15 @@ export default function App({ typed, scrolled }) {
   }, [!data]);
   // For the next time. Not while searching, editing or dragging: that isn't what it opens with.
   useEffect(() => {
-    if (!data || query || editing || drag) return;
+    if (!data || query || editing || adding || drag) return;
     const t = setTimeout(() => takePicture(document.getElementById('root')), 150);
     return () => clearTimeout(t);
-  }, [data, view, folded, query, editing, !drag]);
+  }, [data, view, folded, query, editing, adding, !drag]);
   if (!data) return <div className="popup" />;
 
   const closed = data.projects.find((p) => p.id === data.closed && p.groupId == null);
   const item = (id, name) => ({ id, name, on: view === id && !editing && !query, onClick: () => { setQuery(''); go(id); } });
-  const context = { send, onOpen: openProject, onClose: closeProject, onGo: goTo, spaces, folded, toggle, slot, home: drag?.home, begin, dropOn, draggable: !inArchive, current: active, currentRef: current };
+  const context = { send, onOpen: openProject, onClose: closeProject, onGo: goTo, spaces, folded, toggle, slot, home: drag?.home, begin, dropOn, draggable: !inArchive, adding, setAdding: (a) => { setError(''); setAdding(a); }, addFolder, current: active, currentRef: current };
   return (
     <Tree.Provider value={context}><div className="popup" ref={box}>
       <nav aria-label="Workspaces">
@@ -221,7 +230,7 @@ export default function App({ typed, scrolled }) {
         )}
         {error && !editing && <div className="notice error">{error}</div>}
         {editing ? (
-          <main><SpaceEditor key={editing.id || 'new'} space={editing} count={data.projects.filter((p) => p.spaceId === editing.id).length} error={error}
+          <main><SpaceEditor key={editing.id || 'new'} space={editing} count={data.projects.filter((p) => p.spaceId === editing.id && !p.folder).length} error={error}
             onCancel={() => { setEditing(null); setError(''); }}
             onSave={async (s) => (await send('saveSpace', s)) && setEditing(null)}
             onDelete={async (id) => (await send('removeSpace', { id })) && go('all')} /></main>
@@ -233,19 +242,20 @@ export default function App({ typed, scrolled }) {
             )}
             {(query || inArchive || inDeleted || space) && <h3>{query ? 'Results' : inArchive ? 'Archive' : inDeleted ? 'Deleted' : space.name}
               {space && !query && <button className="quiet" aria-label={`Edit ${space.name}`} title="Edit workspace" onClick={() => { setError(''); setEditing(space); }}><Pencil size={13} /></button>}
+              {space && !query && <AddFolder className="quiet" spaceId={space.id} name={space.name} />}
               {inDeleted && !query && rows.length + removed.length > 0 && (sure
                 ? <span className="sure"><button className="danger" onClick={() => { setSure(false); send('purge'); }}>Delete all for good</button><button onClick={() => setSure(false)}>Cancel</button></span>
                 : <span className="sure"><button onClick={() => setSure(true)}>Empty</button></span>)}</h3>}
             {found.map((p) => <Group key={p.id} project={p} space={spaceOf(p)} showSpace selected={p === active} innerRef={p === active ? current : null} />)}
             {sections.map((s) => (space
-              ? <section key={s.space.id} style={{ '--hue': HUE[space.color] }}><Rows nodes={s.nodes} space={s.space} spaceId={s.space.id} /></section>
+              ? <section key={s.space.id} style={{ '--hue': HUE[space.color] }}><NewFolder spaceId={s.space.id} /><Rows nodes={s.nodes} space={s.space} spaceId={s.space.id} /></section>
               : <Space key={s.space.id} {...s} onEdit={inArchive ? null : () => { setError(''); setEditing(s.space); }} />))}
             {removed.length > 0 && (
               <section className="removed"><h4>Tabs</h4>
                 <ul>{removed.map((b, i) => <li key={i}><button title={b.url} onClick={() => chrome.tabs.create({ url: b.url })}><Favicon url={b.url} /><span>{b.title}</span></button>
                   <button className="more" aria-label={`Delete ${b.title} for good`} title="Delete for good" onClick={() => send('purge', { id: b.id })}><X size={13} /></button></li>)}</ul></section>
             )}
-            {!rows.length && !removed.length && <p>{query ? 'Nothing matches.' : inArchive ? 'Nothing archived yet.' : inDeleted ? 'Nothing deleted. The last 50 projects you delete, and the last 200 tabs you close in a project, are kept here.' : `Name a tab group “${space && !space.fixed ? space.name : 'Work'}/Something” and it is saved here.`}</p>}
+            {!rows.length && !removed.length && !sections.some((s) => s.nodes.length) && <p>{query ? 'Nothing matches.' : inArchive ? 'Nothing archived yet.' : inDeleted ? 'Nothing deleted. The last 50 projects you delete, and the last 200 tabs you close in a project, are kept here.' : `Name a tab group “${space && !space.fixed ? space.name : 'Work'}/Something” and it is saved here.`}</p>}
             {archivedHits > 0 && <button className="link" onClick={() => go('archive')}>{archivedHits} more in the archive</button>}
             {!data.fileAccess && !query && (
               <aside><b>Make the browser’s “Delete group” delete the project</b><span>Turn on “Allow access to file URLs” for this extension. Until then, a deleted group is kept.</span>
@@ -275,9 +285,11 @@ function Space({ space, nodes, onEdit }) {
     <section style={{ '--hue': HUE[space.color] }} {...place}>
       <div className="head space" data-space={space.id} data-path="" {...handle}>
         <button className="fold" data-key={`fold ${key}`} aria-expanded={!shut} onClick={() => toggle(key)}><ChevronRight size={14} /><SpaceIcon icon={space.icon} size={15} /><b>{space.name}</b></button>
-        <span className="n">{nodes.flatMap(inside).length}</span>
+        <span className="n">{count(nodes)}</span>
+        {onEdit && <AddFolder spaceId={space.id} name={space.name} />}
         {onEdit && <button className="more" data-key={`edit ${key}`} aria-label={`Edit ${space.name}`} title="Edit workspace" onClick={onEdit}><Pencil size={13} /></button>}
       </div>
+      <NewFolder spaceId={space.id} />
       {shown.length > 0 && <div className="kids"><Rows nodes={shown} space={space} spaceId={space.id} /></div>}
     </section>
   );

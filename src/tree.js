@@ -1,9 +1,11 @@
 // Folders inside a workspace come from the project names: "Trip/ferry" is the project "ferry" in the folder "Trip".
-// The order is that of the bookmark folders, so browser sync carries both.
+// The order is that of the bookmark folders, so browser sync carries both. A folder made by hand is an empty bookmark folder
+// called "Trip/" (`folder: true` in the lists), so that it is there without projects, has a place in the order, and syncs too.
 const parts = (name) => name.split('/').map((s) => s.trim()).filter(Boolean);
 export const tidyName = (name) => parts(name).join('/');
+export const isFolderName = (name) => /\/\s*$/.test(name) && parts(name).length > 0;
 
-/** Projects of one workspace, in order -> [{path, name, project or null, kids}]. */
+/** Projects of one workspace, in order -> [{path, name, project or null, folder: what stands for one made by hand, kids}]. */
 export function tree(projects) {
   const top = { path: '', kids: [] };
   for (const project of projects) {
@@ -15,18 +17,20 @@ export function tree(projects) {
       node = parent.kids.find((k) => k.path === path);
       if (!node) parent.kids.push((node = { path, name, project: null, kids: [] }));
     }
-    if (node.project) parent.kids.push({ ...node, project, kids: [] }); // "a/b" and "a / b"
+    if (project.folder) node.folder = project;
+    else if (node.project) parent.kids.push({ ...node, project, kids: [] }); // "a/b" and "a / b"
     else node.project = project;
   }
   return top.kids;
 }
 
-/** Every project in a node, itself first. */
-export const inside = (node) => [...(node.project ? [node.project] : []), ...node.kids.flatMap(inside)];
+/** Everything in a node that has a bookmark folder, itself first: projects, and folders made by hand. */
+export const inside = (node) => [...(node.folder ? [node.folder] : []), ...(node.project ? [node.project] : []), ...node.kids.flatMap(inside)];
+export const count = (nodes) => nodes.flatMap(inside).filter((p) => !p.folder).length;
 
 /** New names for everything in a node when it is called `path` from now on. */
 export const renamed = (node, path) =>
-  inside(node).map((p) => ({ id: p.id, name: tidyName(path) + tidyName(p.name).slice(node.path.length) }));
+  inside(node).map((p) => ({ id: p.id, name: tidyName(path) + tidyName(p.name).slice(node.path.length) + (p.folder ? '/' : '') }));
 
 /**
  * What dropping a node does: {spaceId, path, before, items: [{id, name}]}, or null if it can't go there.
