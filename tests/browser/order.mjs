@@ -29,7 +29,7 @@ const dragTo = async (from, to, y, stay) => { if (failed) await diary(); await p
 // Load the popup again and wait until it is drawn: on a busy machine that can take a while. A list that never comes still fails.
 const reopen = async () => {
   await page('window.old=1;location.reload()').catch(() => {});
-  for (let i = 0; i < 60; i++) { await sleep(500); if (await page(`!window.old&&!!document.querySelector('main .row, main .space')`).catch(() => 0)) { await page(watch); return sleep(1000); } }
+  for (let i = 0; i < 60; i++) { await sleep(500); if (await page(`!window.old&&performance.getEntriesByName('ready').length>0`).catch(() => 0)) { await page(watch); return sleep(1000); } }
   throw new Error('the list did not appear in 30 s');
 };
 const homes = () => L.h(async () => { const f = (await chrome.bookmarks.search({ title: 'Projects' })).find((b) => !b.url); return (await chrome.bookmarks.getChildren(f.id)).map((b) => b.title).filter((t) => !t.startsWith('_')); });
