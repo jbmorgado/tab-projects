@@ -39,8 +39,8 @@ export async function readList(rootId) {
   const seen = new Set([...tabs.map((t) => t.url), ...projects.flatMap((p) => p.pages.map((b) => b.url))]);
   const removed = trash ? pages(trash).filter((b) => !seen.has(b.url) && seen.add(b.url)) : [];
   for (const p of projects) if (!p.archived) p.pages = p.pages.filter((b) => inGroup.has(b.id) || !isPinned(b.url));
-  const loose = tabs.filter((t) => t.groupId < 0 && !(t.url || '').startsWith(chrome.runtime.getURL('')))
-    .map((t) => ({ id: t.id, title: t.title || t.url || t.pendingUrl || '', url: t.url || t.pendingUrl || '', pinned: t.pinned, active: t.active }));
+  const loose = tabs.filter((t) => t.groupId < 0 && !t.pinned && !(t.url || '').startsWith(chrome.runtime.getURL('')))
+    .map((t) => ({ id: t.id, title: t.title || t.url || t.pendingUrl || '', url: t.url || t.pendingUrl || '', active: t.active }));
   const deleted = folders(special(DELETED)).map((f) => ({ id: f.id, ...parseTitle(f.title, spaces), deleted: true, groupId: null, pages: pages(f) }));
   return {
     rootId, spaces, projects, removed, deleted, loose, fileAccess,

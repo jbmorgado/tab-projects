@@ -1,6 +1,6 @@
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { Archive, ChevronRight, Layers, PanelRight, PictureInPicture2, Pencil, Pin, Plus, Search, Trash2, X } from 'lucide-react';
+import { Archive, ChevronRight, Layers, PanelRight, PictureInPicture2, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
 import { readList } from '../list.js';
 import { fold, search } from '../text.js';
 import { readWords } from '../words.js';
@@ -132,7 +132,7 @@ export default function App({ typed, scrolled }) {
   // Links taken out of projects, by closing a tab or because another computer's version won.
   const matches = (b) => fold(query).split(/\s+/).every((t) => fold(`${b.title} ${b.url}`).includes(t));
   const removed = !inDeleted ? [] : (data?.removed || []).filter(matches);
-  const loose = inDeleted || inArchive ? [] : (data?.loose || []).filter(matches); // open, and not in any group
+  const loose = inDeleted || inArchive ? [] : (data?.loose || []).filter(matches); // open, not pinned, and not in any group
   const active = rows[Math.min(selected, rows.length - 1)];
 
   const back = (ok) => ok || readList(rootId).then(show); // to how it really is
@@ -271,7 +271,7 @@ export default function App({ typed, scrolled }) {
             {archivedHits > 0 && <button className="link" onClick={() => go('archive')}>{archivedHits} more in the archive</button>}
             {loose.length > 0 && (
               <section className="removed loose" aria-label="Open tabs that are not in a group">
-                <ul>{loose.map((t) => <li key={t.id} className={t.active ? 'active' : ''}><button title={t.url} onClick={() => goToTab(t.id)}><Favicon url={t.url} /><span>{t.title}</span>{t.pinned && <Pin size={12} aria-label="Pinned" />}</button>
+                <ul>{loose.map((t) => <li key={t.id} className={t.active ? 'active' : ''}><button title={t.url} onClick={() => goToTab(t.id)}><Favicon url={t.url} /><span>{t.title}</span></button>
                   <button className="more" aria-label={`Close ${t.title}`} title="Close tab" onClick={() => chrome.tabs.remove(t.id)}><X size={13} /></button></li>)}</ul></section>
             )}
             {!data.fileAccess && !query && (

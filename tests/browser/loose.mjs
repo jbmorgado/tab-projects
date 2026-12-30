@@ -12,7 +12,7 @@ for (let i = 0; i < 40 && !(await page(`!!document.querySelector('.row')`).catch
 const send = (cmd, args) => page(`chrome.runtime.sendMessage(${JSON.stringify({ cmd, args })})`);
 const tail = (u) => u.split('/').pop();
 const mk = (p, pinned = false) => L.h(async (p, pinned) => (await chrome.tabs.create({ url: `http://localhost:8799/${p}`, active: false, pinned })).id, p, pinned);
-const loose = () => page(`[...document.querySelectorAll('.loose li')].map((e) => e.querySelector('button').title.split('/').pop() + (e.querySelector('[aria-label=Pinned]') ? '*' : '')).filter((t) => !/html/.test(t) && t !== 'blank' && t !== '')`);
+const loose = () => page(`[...document.querySelectorAll('.loose li')].map((e) => e.querySelector('button').title.split('/').pop()).filter((t) => !/html/.test(t) && t !== 'blank' && t !== '')`);
 const shown = async (n) => (await send('list')).projects.find((p) => p.name === n);
 const saved = (id) => L.h(async (id) => (await chrome.bookmarks.getChildren(id)).map((b) => b.url.split('/').pop()), id);
 const inStrip = (n) => L.h(async (n) => { const g = (await chrome.tabGroups.query({})).find((g) => g.title.endsWith(n)); return g ? (await chrome.tabs.query({ groupId: g.id })).map((t) => (t.url || t.pendingUrl).split('/').pop()) : null; }, n);
@@ -35,7 +35,7 @@ v = await loose(); ck('and the cross closes it', eq(v, []), v);
 // Pinned separately, with its project closed.
 await send('store', { id: alpha }); await sleep(1500);
 const pin = await mk('b', true); await sleep(2000);
-v = [(await shown('Alpha')).pages.map((b) => tail(b.url)), await saved(alpha), await loose()]; ck('a pinned page is left out of its project, but stays saved', eq(v, [['a', 'c'], ['a', 'b', 'c'], ['b*']]), v);
+v = [(await shown('Alpha')).pages.map((b) => tail(b.url)), await saved(alpha), await loose()]; ck('a pinned page is in neither list, but stays saved in its project', eq(v, [['a', 'c'], ['a', 'b', 'c'], []]), v);
 await send('open', { id: alpha, stay: true }); await sleep(4000);
 v = [await inStrip('Alpha'), await saved(alpha)]; ck('opening the project does not open it a second time', eq(v, [['a', 'c'], ['a', 'b', 'c']]), v);
 await L.h(async () => { const g = (await chrome.tabGroups.query({})).find((g) => g.title.endsWith('Alpha')); const [, c] = await chrome.tabs.query({ groupId: g.id }); await chrome.tabs.move(c.id, { index: c.index - 1 }); }); await sleep(3000);
@@ -45,7 +45,7 @@ v = [(await inStrip('Alpha')).sort(), (await shown('Alpha')).pages.length]; ck('
 
 // Pinned out of an open group: it leaves the project, as before.
 await L.h(async () => { const g = (await chrome.tabGroups.query({})).find((g) => g.title.endsWith('Beta')); const [d] = await chrome.tabs.query({ groupId: g.id }); await chrome.tabs.update(d.id, { pinned: true }); }); await sleep(3500);
-v = [await inStrip('Beta'), await saved(beta), (await shown('Beta')).pages.map((b) => tail(b.url)), await loose()]; ck('pinning a tab of an open group takes it out', eq(v, [['e', 'x'], ['e', 'x'], ['e', 'x'], ['d*']]), v);
+v = [await inStrip('Beta'), await saved(beta), (await shown('Beta')).pages.map((b) => tail(b.url)), await loose()]; ck('pinning a tab of an open group takes it out', eq(v, [['e', 'x'], ['e', 'x'], ['e', 'x'], []]), v);
 // Everything in a project pinned: opening it goes to the pinned tab.
 await send('store', { id: beta }); await sleep(1500); await mk('e', true); await mk('x', true); await sleep(2000);
 await send('open', { id: beta }); await sleep(1500);

@@ -25,7 +25,7 @@ you move something.
   profile: it stops anyone reading or searching the files, but not a program that copies the whole profile and takes it apart. For a
   lost computer, turn on disk encryption. Bookmarks, with their titles and addresses, are stored by the browser as they are.
 
-Open tabs that aren't in any group are at the bottom of the list, pinned ones first; click one to go there. They are only shown, never
+Open tabs that aren't pinned or in a group are at the bottom of the list; click one to go there. They are only shown, never
 stored. A page that is open as a pinned tab is left out of the project it is saved in, and opening that project doesn't open it again;
 unpin or close the tab and it is back. Pinning a tab of an open group takes it out of the project, like dragging it out.
 

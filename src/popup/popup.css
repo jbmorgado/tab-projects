@@ -29,7 +29,7 @@ main { flex: 1; overflow: auto; padding: 0 8px 12px; } main > p { color: var(--d
 h3 { display: flex; align-items: center; gap: 6px; font-size: 14px; margin: 2px 4px 3px; } h4 { font-size: 12px; font-weight: 600; color: var(--dim); margin: 10px 4px 4px; }
 .sure { margin-left: auto; display: flex; gap: 4px; } .sure button { padding: 2px 8px; border: 1px solid var(--line); border-radius: 6px; font-size: 12px; font-weight: 400; }
 .removed li { display: flex; align-items: center; } .removed li > button:first-child { min-width: 0; flex: 1; } .removed li .more { width: 21px; padding: 0; visibility: hidden; } .removed li:hover .more, .removed .more:focus-visible { visibility: visible; }
-.loose { --hue: #6b7280; margin-top: 8px; padding-top: 6px; border-top: 1px solid var(--line); } .loose ul { margin: 0 2px; } .loose li svg { flex: none; margin-left: auto; color: var(--dim); }
+.loose { --hue: #6b7280; margin-top: 8px; padding-top: 6px; border-top: 1px solid var(--line); } .loose ul { margin: 0 2px; }
 .loose .active > button:first-child { background: var(--soft); font-weight: 600; }
 .quiet { padding: 3px; border-radius: 6px; color: var(--dim); display: grid; } .quiet:hover { background: var(--soft); }
 .link { color: light-dark(var(--blue), #8ab4f8); margin: 10px 4px; } .link:hover { text-decoration: underline; }
