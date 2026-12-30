@@ -27,7 +27,7 @@ await sleep(2500); const full = await page(rows); await shot('app');
 let v = await reopen(); ck('the list is there before the app', v.rows === 'A+ B+ C+' && !v.app && v.rows === full, v);
 ck('…and the app takes over with the same list', (await page(rows)) === full && (await page(`performance.getEntriesByName('ready').length`)) === 1, await page(rows));
 const plain = (e) => `(${e}).replace(/ (src|style)="[^"]*"/g,'')`;
-const app = await page(plain(`document.querySelector('nav').innerHTML+document.querySelector('main').outerHTML`));
+const app = await page(plain(`document.querySelector('nav').innerHTML+(m=>{m.querySelector('.loose')?.remove();return m.outerHTML})(document.querySelector('main').cloneNode(true))`)); // tabs that aren't in a project are never stored
 const pic = await page(plain(`(p=>p.nav+p.main)(JSON.parse(localStorage.getItem('picture')))`));
 ck('…that looks the same, so nothing jumps', app === pic, [app.length, pic.length]);
 await send('Network.enable'); await send('Network.setBlockedURLs', { urls: ['*main.js'] }); await send('Page.bringToFront'); await send('Page.reload'); await sleep(1500); await shot('picture');
@@ -40,7 +40,7 @@ ck('…with everything in the same place', v.length > 10 && JSON.stringify(v) ==
 await reopen(`[...document.querySelectorAll('.label')].find(e=>e.textContent==='B').click()`); await sleep(2000);
 ck('a click before the app is there closes that group', (await groups()) === 'A,C' && (await page(rows)) === 'A+ B- C+', [await groups(), await page(rows)]);
 v = await reopen(); ck('…and the next picture knows', v.rows === 'A+ B- C+', v);
-await reopen(`document.querySelector('.group .more').click()`); ck('a click on “⋯” too', await page(`!!document.querySelector('.menu')`)); await reopen();
+await reopen(`document.querySelector('.group [data-key^=more]').click()`); ck('a click on “⋯” too', await page(`!!document.querySelector('.menu')`)); await reopen();
 await reopen(`document.querySelector('nav [title=Home]').click()`); ck('a click on a workspace too', (await page(`document.querySelector('main h3').textContent`)) === 'Home', await page(rows));
 await page(`document.querySelector('nav [title=All]').click()`); await sleep(500);
 await reopen(`const i=document.querySelector('.find input');i.value='B';`); ck('typing before the app is there becomes a search', (await page(rows.replace('main .row', 'main .group'))).startsWith('B'), await page(rows.replace('main .row', 'main .group')));

@@ -1,6 +1,6 @@
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { Archive, ChevronRight, Layers, PanelRight, PictureInPicture2, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
+import { Archive, ChevronRight, Layers, PanelRight, PictureInPicture2, Pencil, Pin, Plus, Search, Trash2, X } from 'lucide-react';
 import { readList } from '../list.js';
 import { fold, search } from '../text.js';
 import { readWords } from '../words.js';
@@ -35,7 +35,7 @@ export default function App({ typed, scrolled }) {
   const box = useRef(null);
 
   const busy = useRef(0); // commands under way: what the bookmarks say halfway one is not worth showing
-  const show = (d) => { setData(d); keep('list', { ...d, closed: null, undo: null, sorted: false }); }; // those three are only true for minutes
+  const show = (d) => { setData(d); keep('list', { ...d, closed: null, undo: null, sorted: false, loose: [] }); }; // only true for minutes, or not for keeping
   const send = async (cmd, args) => {
     busy.current++;
     const r = await chrome.runtime.sendMessage({ cmd, args }).finally(() => { busy.current--; });
@@ -63,11 +63,13 @@ export default function App({ typed, scrolled }) {
     };
     const again = () => { clearTimeout(timer); timer = setTimeout(look, 120); }; // changes come in bursts
     const stored = (c) => (c.links || c.closed || c.lastDeleted || c.sorted) && again();
-    const { bookmarks: b, tabGroups: g, storage: s } = chrome;
-    const events = [b.onCreated, b.onRemoved, b.onChanged, b.onMoved, g.onCreated, g.onRemoved, g.onUpdated];
+    const { bookmarks: b, tabGroups: g, storage: s, tabs: t } = chrome;
+    const events = [b.onCreated, b.onRemoved, b.onChanged, b.onMoved, g.onCreated, g.onRemoved, g.onUpdated, t.onCreated, t.onRemoved, t.onMoved, t.onActivated];
     for (const e of events) e.addListener(again);
+    const tab = (id, c) => ('title' in c || 'url' in c || 'pinned' in c || 'groupId' in c) && again();
+    t.onUpdated.addListener(tab);
     s.onChanged.addListener(stored);
-    return () => { gone = true; clearTimeout(timer); for (const e of events) e.removeListener(again); s.onChanged.removeListener(stored); };
+    return () => { gone = true; clearTimeout(timer); for (const e of events) e.removeListener(again); t.onUpdated.removeListener(tab); s.onChanged.removeListener(stored); };
   }, [rootId]);
   // The panel stays open: what is only offered for some minutes has to go by itself.
   useEffect(() => {
@@ -128,7 +130,9 @@ export default function App({ typed, scrolled }) {
     return { found: [], sections, rows: sections.flatMap((s) => (!space && folded.has(`${s.space.id}/`) ? [] : visible(s.space.id, s.nodes))), archivedHits };
   }, [projects, data?.deleted, query, words, view, spaces, folded]);
   // Links taken out of projects, by closing a tab or because another computer's version won.
-  const removed = !inDeleted ? [] : (data?.removed || []).filter((b) => fold(query).split(/\s+/).every((t) => fold(`${b.title} ${b.url}`).includes(t)));
+  const matches = (b) => fold(query).split(/\s+/).every((t) => fold(`${b.title} ${b.url}`).includes(t));
+  const removed = !inDeleted ? [] : (data?.removed || []).filter(matches);
+  const loose = inDeleted || inArchive ? [] : (data?.loose || []).filter(matches); // open, and not in any group
   const active = rows[Math.min(selected, rows.length - 1)];
 
   const back = (ok) => ok || readList(rootId).then(show); // to how it really is
@@ -143,10 +147,15 @@ export default function App({ typed, scrolled }) {
       const now = withGroup(p, p.groupId ?? 'opening');
       flushSync(() => { setQuery(''); setData(now); }); // never drawn on the screen: undone below, in the same go
       takePicture(document.getElementById('root'));
-      keep('list', { ...now, closed: null, undo: null, sorted: false });
+      keep('list', { ...now, closed: null, undo: null, sorted: false, loose: [] });
       flushSync(() => setQuery(query));
     }
     if (await send('open', { id: p.id, url })) window.close(); else back(false);
+  };
+  const goToTab = async (id) => {
+    const t = await chrome.tabs.update(id, { active: true }).catch(() => null);
+    if (t) await chrome.windows.update(t.windowId, { focused: true });
+    if (t && !inPanel) window.close();
   };
   const onKeyDown = (e) => {
     if (e.key === 'ArrowDown') setSelected(Math.min(selected + 1, rows.length - 1));
@@ -258,8 +267,13 @@ export default function App({ typed, scrolled }) {
                 <ul>{removed.map((b, i) => <li key={i}><button title={b.url} onClick={() => chrome.tabs.create({ url: b.url })}><Favicon url={b.url} /><span>{b.title}</span></button>
                   <button className="more" aria-label={`Delete ${b.title} for good`} title="Delete for good" onClick={() => send('purge', { id: b.id })}><X size={13} /></button></li>)}</ul></section>
             )}
-            {!rows.length && !removed.length && !sections.some((s) => s.nodes.length) && <p>{query ? 'Nothing matches.' : inArchive ? 'Nothing archived yet.' : inDeleted ? 'Nothing deleted. The last 50 projects you delete, and the last 200 tabs you close in a project, are kept here.' : `Name a tab group “${space && !space.fixed ? space.name : 'Work'}/Something” and it is saved here.`}</p>}
+            {!rows.length && !removed.length && !(query && loose.length) && !sections.some((s) => s.nodes.length) && <p>{query ? 'Nothing matches.' : inArchive ? 'Nothing archived yet.' : inDeleted ? 'Nothing deleted. The last 50 projects you delete, and the last 200 tabs you close in a project, are kept here.' : `Name a tab group “${space && !space.fixed ? space.name : 'Work'}/Something” and it is saved here.`}</p>}
             {archivedHits > 0 && <button className="link" onClick={() => go('archive')}>{archivedHits} more in the archive</button>}
+            {loose.length > 0 && (
+              <section className="removed loose" aria-label="Open tabs that are not in a group">
+                <ul>{loose.map((t) => <li key={t.id} className={t.active ? 'active' : ''}><button title={t.url} onClick={() => goToTab(t.id)}><Favicon url={t.url} /><span>{t.title}</span>{t.pinned && <Pin size={12} aria-label="Pinned" />}</button>
+                  <button className="more" aria-label={`Close ${t.title}`} title="Close tab" onClick={() => chrome.tabs.remove(t.id)}><X size={13} /></button></li>)}</ul></section>
+            )}
             {!data.fileAccess && !query && (
               <aside><b>Make the browser’s “Delete group” delete the project</b><span>Turn on “Allow access to file URLs” for this extension. Until then, a deleted group is kept.</span>
                 <button onClick={() => chrome.tabs.create({ url: `chrome://extensions/?id=${chrome.runtime.id}` })}>Open settings</button></aside>

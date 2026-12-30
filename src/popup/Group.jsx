@@ -1,5 +1,5 @@
 import { useContext, useState } from 'react';
-import { ChevronRight, MoreHorizontal } from 'lucide-react';
+import { ArrowDownAZ, ChevronRight, MoreHorizontal } from 'lucide-react';
 import { HUE } from './SpaceEditor.jsx';
 import { SpaceIcon } from './icons.jsx';
 import { Tree } from './Rows.jsx';
@@ -32,6 +32,7 @@ export default function Group({ project: p, node, name: label = p.name, space, s
           <span>{showSpace && <SpaceIcon icon={space.icon} size={12} />}<b>{label}</b></span></button>
         {!expanded && <span className="stack">{p.pages.slice(0, 5).map((b, i) => <Favicon key={i} url={b.url} />)}</span>}
         <span className="n" title={count} aria-label={count}>{p.pages.length}</span>
+        {!p.deleted && (p.pages.length > 1 || nested) && <button className="more sort" data-key={`sort ${p.id}`} aria-label={`Sort ${p.name}`} title={nested ? 'Sort its tabs and groups by name' : 'Sort its tabs by name'} onClick={() => run('sort', nested && { spaceId: p.spaceId, path: node.path })}><ArrowDownAZ size={14} /></button>}
         <button className="more" data-key={`more ${p.id}`} aria-label={`More for ${p.name}`} aria-expanded={!!mode} onClick={() => setMode(mode ? '' : 'menu')}><MoreHorizontal size={15} /></button>
       </div>
       {p.hit && !expanded && <button className="hit" onClick={() => onGo(p, p.hit.url)}>{p.inText ? 'In the text of ' : 'Tab: '}{p.hit.title}</button>}
@@ -41,7 +42,6 @@ export default function Group({ project: p, node, name: label = p.name, space, s
           {p.archived || p.deleted ? <button onClick={() => run('restore')}>Restore</button> : <>
             <button onClick={edit}>Rename or move</button>
             <button onClick={() => run('archive')}>Archive</button></>}
-          {!p.deleted && (p.pages.length > 1 || nested) && <button title="By name" onClick={() => run('sort', nested && { spaceId: p.spaceId, path: node.path })}>{nested ? 'Sort tabs and groups' : 'Sort tabs'}</button>}
           <button className="danger" onClick={() => run(p.deleted ? 'purge' : 'remove')}>{p.deleted ? 'Delete for good' : 'Delete'}</button>
         </div>
       )}

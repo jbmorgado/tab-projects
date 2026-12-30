@@ -96,6 +96,20 @@ export function search(projects, query, words) {
 }
 
 /**
+ * Whether a link is open as a pinned tab: it is then left out of its project until it is unpinned or closed. A link to the
+ * front page of a site stands for the whole site, as those often lead on to another address ("/new", "/login/").
+ */
+export function pinnedIn(tabs) {
+  const parse = (u) => { try { return new URL(u); } catch { return null; } };
+  const page = (u) => u.origin + u.pathname.replace(/\/$/, '') + u.search;
+  const pins = tabs.filter((t) => t.pinned).map((t) => parse(t.url || t.pendingUrl)).filter(Boolean);
+  return (url) => {
+    const u = pins.length ? parse(url) : null;
+    return !!u && pins.some((p) => (u.pathname === '/' && !u.search ? /^http/.test(p.protocol) && p.origin === u.origin : page(p) === page(u)));
+  };
+}
+
+/**
  * Pick the "Other bookmarks" folder to use. A signed-in Chrome can have two, one in the account and one local, and
  * their ids aren't fixed. `holding` lists the ids that already contain projects: those win, then the account's folder.
  */

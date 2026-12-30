@@ -60,7 +60,7 @@ ck('(the browser closes the popup when another tab shows)', !(await find()));
 await again(); await mouse(`g.querySelector('.label')`); await until(isOpen, false); await wait(2000);
 ck('closing the group that is showing: the popup comes back', !!(await find()), 'gone');
 await again(); ck('…with the group closed', await shows('A-'), await rows());
-await mouse(`g.querySelector('.more')`); await wait(300); await ev(`[...document.querySelectorAll('.menu button')].find(b=>/go to it/i.test(b.textContent)).click()`); await until(isOpen, true); await wait(1500);
+await mouse(`g.querySelector('[data-key^=more]')`); await wait(300); await ev(`[...document.querySelectorAll('.menu button')].find(b=>/go to it/i.test(b.textContent)).click()`); await until(isOpen, true); await wait(1500);
 ck('"Open and go to it" goes there, and closes the popup', /Work\/A\/1/.test(await front()) && !(await find()), [await front(), await find()]);
 
 const at = (name) => ev(`(()=>{const r=[...document.querySelectorAll('.row')].find(e=>e.querySelector('b').textContent==='${name}').getBoundingClientRect();return{x:r.x+60,y:r.y,h:r.height}})()`);
@@ -73,7 +73,7 @@ ck('dragging with the mouse changes the order', await until(order, `${second},${
 ck('…without opening or closing the popup', !!(await find()));
 await again(); await pull(first, second, 0.2); await ev('window.close()'); await wait(800);
 ck('a drag cut short by the popup closing changes nothing', (await order()) === `${second},${first}`, await order());
-await again(); await mouse(`g.querySelector('.more')`); await wait(300);
+await again(); await mouse(`g.querySelector('[data-key^=more]')`); await wait(300);
 ck('…and clicks still work afterwards', await ev(`!!document.querySelector('.menu')`));
 await ev('window.close()'); await wait(40000);
 ck('the extension stays awake, so the popup opens quickly', await L.swAlive());

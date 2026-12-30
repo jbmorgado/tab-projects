@@ -7,8 +7,8 @@ or folder makes an empty one to drag projects into; that is an empty bookmark fo
 to order them, and workspaces the same way (by their heading, or their icon on the left). The order is that of the bookmark
 folders; Unsorted is always last.
 
-The A–Z button of a folder or workspace sorts the projects and folders directly in it by name, and “Sort tabs” under a project's ⋯ sorts
-its tabs. Only that one level changes. It sorts once, so you can still drag things afterwards; Undo is there for ten minutes or until
+The A–Z button at the right of a folder or workspace sorts the projects and folders directly in it by name, and the one of a project
+sorts its tabs. Only that one level changes. It sorts once, so you can still drag things afterwards; Undo is there for ten minutes or until
 you move something.
 
 - Build: `npm install && npm run build`, then load `dist/` at `brave://extensions` or `chrome://extensions` (Developer mode, Load unpacked).
@@ -24,6 +24,10 @@ you move something.
   (`src/words.js`). Each browser makes its own key, which never leaves it, so there is no password. The browser keeps that key in the same
   profile: it stops anyone reading or searching the files, but not a program that copies the whole profile and takes it apart. For a
   lost computer, turn on disk encryption. Bookmarks, with their titles and addresses, are stored by the browser as they are.
+
+Open tabs that aren't in any group are at the bottom of the list, pinned ones first; click one to go there. They are only shown, never
+stored. A page that is open as a pinned tab is left out of the project it is saved in, and opening that project doesn't open it again;
+unpin or close the tab and it is back. Pinning a tab of an open group takes it out of the project, like dragging it out.
 
 ## Saving
 

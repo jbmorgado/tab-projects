@@ -1,7 +1,7 @@
 // Titles of the tab groups: the icon stands for the workspace where it can.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { groupTitle, parseGroup, withBadges } from '../src/text.js';
+import { groupTitle, parseGroup, withBadges, pinnedIn } from '../src/text.js';
 
 const S = (...list) => withBadges(list.map(([name, icon = '', sign = '']) => ({ name, icon, sign })));
 const spaces = S(['AI', '🧠'], ['Home', 'icon:house', '🏠'], ['Work'], ['Kitchen', '👨‍🍳'], ['Unsorted']);
@@ -43,4 +43,10 @@ test('a saved group that gets another name stays in its workspace, unless that i
 });
 test('a name that is still being typed is empty', () => {
   for (const [t, home] of [['🧠'], ['🧠 '], ['Work/'], ['projects/', 'AI'], ['Home/', 'AI']]) assert.equal(parseGroup(t, spaces, home).name, '', t);
+});
+
+test('which links are open as a pinned tab', () => {
+  const is = pinnedIn([{ pinned: true, url: 'https://web.whatsapp.com/login/' }, { pinned: true, url: 'https://docs.example/d/1/edit?gid=0#gid=0' }, { pinned: false, url: 'https://x.example/' }, { pinned: true, url: '' }]);
+  assert.deepEqual(['https://web.whatsapp.com/', 'https://docs.example/d/1/edit?gid=0', 'https://docs.example/d/2/edit?gid=0', 'https://x.example/', 'https://web.whatsapp.com/other', 'nonsense'].map(is), [true, true, false, false, false, false]);
+  assert.equal(pinnedIn([])('https://x.example/'), false);
 });

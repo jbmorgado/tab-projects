@@ -16,7 +16,7 @@ if [[ $1 == --one ]]; then # suite, port: its own browser with an empty profile
   { echo "=== $t on $(tail -1 $W/$t.log | cut -d' ' -f3-)${TABS:+, $TABS tabs}, $((SECONDS - T0)) s"; grep "LOAD FAILED" $W/$t.log; cat $W/$t.out; } > $W/$t.all; cat $W/$t.all # in one go
   exit $R
 fi
-QUICK=(strip order sort deleted features live folders)
+QUICK=(strip order sort loose deleted features live folders)
 ALL=(remote restart regression pickup away clicks early panel $QUICK) # the longest first
 if [[ $1 == full ]]; then
   npm run -s build >/dev/null || exit 1

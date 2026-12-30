@@ -16,7 +16,7 @@ const read = async () => { const d = await send('list', {}); return { spaces: d.
 const tabsOf = (n) => L.h(async (n) => { const g = (await chrome.tabGroups.query({})).find((g) => g.title.endsWith(n)); return (await chrome.tabs.query({ groupId: g.id })).map((t) => t.url.split('/').pop()); }, n);
 const strip = () => L.h(async () => { const gs = new Map((await chrome.tabGroups.query({})).map((g) => [g.id, g.title.split(/[·/] ?/).pop()])); return [...new Set((await chrome.tabs.query({})).map((t) => gs.get(t.groupId)).filter(Boolean))]; });
 const press = (label) => page(`document.querySelector('[aria-label=${JSON.stringify(label)}]').click()`);
-const menu = async (name, text) => { await press(`More for ${name}`); await sleep(300); await page(`[...document.querySelectorAll('.menu button')].find((b) => b.textContent === ${JSON.stringify(text)}).click()`); await sleep(3000); };
+const sort = async (name) => { await press(`Sort ${name}`); await sleep(3000); };
 const undo = () => page(`[...document.querySelectorAll('.notice button')].find((b) => b.textContent === 'Undo')?.click()`);
 
 let r = await read(); let v;
@@ -30,9 +30,9 @@ ck('Undo puts it back, and is offered once', eq(r.names('Work'), first.names('Wo
 
 await L.h(async (id) => { const [b] = (await chrome.bookmarks.getChildren(id)).slice(-1); await chrome.bookmarks.update(b.id, { title: 'Aardvark' }); }, r.d.projects.find((p) => p.name === 'Alpha').id); await sleep(1500); // was last
 const other = await read();
-await menu('Alpha', 'Sort tabs'); v = (await read()).d.projects.find((p) => p.name === 'Alpha').pages.map((b) => b.title);
+await sort('Alpha'); v = (await read()).d.projects.find((p) => p.name === 'Alpha').pages.map((b) => b.title);
 ck('tabs go by title, not by address', v[0] === 'Aardvark', v);
-await menu('Zinc', 'Sort tabs'); r = await read(); v = await tabsOf('Zinc');
+await sort('Zinc'); r = await read(); v = await tabsOf('Zinc');
 ck('a project: its tabs, saved and in the tab strip', eq(r.pages('Zinc'), ['a', 'b', 'c']) && eq(v, ['a', 'b', 'c']), [r.pages('Zinc'), v]);
 ck('…and nothing else', same(other, r, 'Zinc', 'Alpha') && eq(r.names('Work'), other.names('Work')), r.names('Work'));
 await undo(); await sleep(3000); v = [(await read()).pages('Zinc'), await tabsOf('Zinc')]; ck('Undo puts the tabs back, open ones too', eq(v, [['c', 'a', 'b'], ['c', 'a', 'b']]), v);
@@ -43,16 +43,16 @@ v = (await strip()).filter((n) => !['Shed', 'Bath'].includes(n)); ck('…and the
 ck('workspaces stay where they are', eq(r.spaces, first.spaces), r.spaces);
 await L.mk('Work/Beta', 'blue', ['n']); await sleep(3000); await undo(); await sleep(3000);
 r = await read(); ck('Undo keeps a project that was added since', eq(r.names('Work'), [...first.names('Work'), 'Beta']), r.names('Work'));
-v = await page(`!!document.querySelector('[aria-label="More for Beta"]') && (document.querySelector('[aria-label="More for Beta"]').click(), new Promise((r) => setTimeout(() => r([...document.querySelectorAll('.menu button')].map((b) => b.textContent).join()), 300)))`); ck('one tab: nothing to sort', v && !/Sort/.test(v), v);
+v = await page(`[!!document.querySelector('[aria-label="More for Beta"]'), !document.querySelector('[aria-label="Sort Beta"]')]`); ck('one tab: nothing to sort', v[0] && v[1], v);
 
 const idOf = (n) => r.d.projects.find((p) => p.name === n).id;
 await send('place', { items: [{ id: idOf('Beta'), name: 'Zinc/Beta' }] }); await send('place', { items: [{ id: idOf('Alpha'), name: 'Zinc/Alpha' }] }); await sleep(2500);
 await send('place', { items: [{ id: idOf('Beta'), name: 'Zinc/Beta' }], before: idOf('Alpha') }); await sleep(2500);
-await menu('Zinc', 'Sort tabs and groups'); r = await read();
+await sort('Zinc'); r = await read();
 ck('a project with others inside: both', eq(r.names('Work').filter((n) => n.startsWith('Zinc')), ['Zinc', 'Zinc/Alpha', 'Zinc/Beta']) && eq(r.pages('Zinc'), ['a', 'b', 'c']), [r.names('Work'), r.pages('Zinc')]);
 await send('place', { items: [{ id: idOf('Shed'), name: 'Shed' }], before: null }); v = (await read()).d.sorted; ck('moving something by hand ends the Undo', !v, v);
 await send('archive', { id: idOf('Shed') }); await send('archive', { id: idOf('Bath') }); await sleep(2000);
-await page(`document.querySelector('nav [title=Archive]').click()`); await sleep(500); await menu('Bath', 'Sort tabs');
+await page(`document.querySelector('nav [title=Archive]').click()`); await sleep(500); await sort('Bath');
 v = (await read()).pages('Bath'); ck('it works in the archive as well', eq(v, ['p', 'q']), v);
 const prob = await page(`chrome.storage.local.get('problems').then(x=>x.problems||[])`); ck('no problems were logged', !prob.length, prob);
 console.log(bad ? `${bad} FAILED` : 'ALL PASSED'); L.c.close(); process.exit(bad ? 1 : 0);

@@ -13,6 +13,7 @@ export function takePicture(root) {
   const list = root.querySelector('main');
   if (!list) return;
   const main = list.cloneNode(true);
+  main.querySelector('.loose')?.remove(); // tabs that aren't in a project are nobody's business to store
   // Leave out what is below the first screen, and keep its height, so that the scroll bar is right.
   const end = list.getBoundingClientRect().top + list.clientHeight - list.scrollTop;
   const rows = [...main.querySelectorAll('.row, .head.space')];

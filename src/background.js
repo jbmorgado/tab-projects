@@ -1,6 +1,6 @@
 // A named tab group mirrors the bookmark folder Other Bookmarks/Projects/<Workspace>/<Project>. The browser's own sync
 // carries the bookmarks to other computers, and their changes come back to the open groups from there (see merge.js).
-import { COLORS, STYLE_TITLE, UNSORTED, fold, groupTitle, isDrawn, isStyle, keywords, parseGroup, parseTitle, pickOther, readStyle, styleUrl, withBadges, wordsKey } from './text.js';
+import { COLORS, STYLE_TITLE, UNSORTED, fold, groupTitle, isDrawn, isStyle, keywords, parseGroup, parseTitle, pickOther, pinnedIn, readStyle, styleUrl, withBadges, wordsKey } from './text.js';
 import { encryptOld, isRead, keepWords, saveWords } from './words.js';
 import { plan } from './merge.js';
 import { ARCHIVE, DELETED, TRASH, isSpace, readList } from './list.js';
@@ -280,7 +280,15 @@ async function linkGroup(g, list) {
   }
   const space = (await listSpaces()).find((s) => s.id === node.parentId);
   await restyle(g, space, node.title);
-  return { id: node.id, name: node.title, space: space.name, title: groupTitle(space, node.title), rec, adopted, pages: await pagesOf(node.id) };
+  return { id: node.id, name: node.title, space: space.name, title: groupTitle(space, node.title), rec, adopted, ...(await shownPages(node.id, rec)) };
+}
+
+/** The links of a project, without those open as a pinned tab (`hidden`): they get no tab in the group, and stay saved. */
+async function shownPages(id, rec) {
+  const [all, pins] = await Promise.all([pagesOf(id), tabs.query({ pinned: true })]);
+  const isPinned = pinnedIn(pins);
+  const hidden = all.filter((b) => isPinned(b.url) && !rec?.items?.some((i) => i.b === b.id)); // one that had a tab here was taken out by pinning it
+  return { pages: all.filter((b) => !hidden.includes(b)), hidden };
 }
 
 async function toTrash(ids, copies) {
@@ -445,7 +453,7 @@ async function reorder(parentId, now, order) {
 }
 
 /** Bring a project's tabs and links together. Without a group (it just closed) only the links are updated. */
-async function reconcile({ id, title, rec, list, pages, group, adopted }) {
+async function reconcile({ id, title, rec, list, pages, hidden = [], group, adopted }) {
   const pairs = await read('session', 'pairs');
   const known = list.some((t) => pairs[t.id]);
   const byId = new Map(list.map((t) => [t.id, t]));
@@ -464,7 +472,11 @@ async function reconcile({ id, title, rec, list, pages, group, adopted }) {
   for (const { b, tab } of p.update) await bookmarks.update(b, { url: tab.url, title: titleOf(byId.get(tab.id)) });
   if (p.trash.length || p.keepCopy.length) await toTrash(p.trash, p.keepCopy);
   const order = p.order.map((k) => (k.startsWith('tab:') ? made[k.slice(4)] : k)).filter((k) => !p.trash.includes(k));
-  const now = [...pages.map((b) => b.id).filter((b) => !p.trash.includes(b)), ...Object.values(made)];
+  let now = [...pages.map((b) => b.id).filter((b) => !p.trash.includes(b)), ...Object.values(made)];
+  if (hidden.length) { // each stays behind the link it was behind
+    now = (await pagesOf(id)).map((b) => b.id);
+    now.forEach((b, i) => { if (hidden.some((h) => h.id === b)) order.splice(i ? order.indexOf(now[i - 1]) + 1 : 0, 0, b); });
+  }
   await reorder(id, now, order);
   // A title is only filled in once: titles that change by themselves ("(3) Inbox") would travel back and forth forever.
   for (const it of p.items) {
@@ -519,7 +531,7 @@ const synced = {}; // groupId -> what was last compared, so an unchanged group c
 const emptied = {}; // groupId -> since when its folder has been empty
 async function sync(groupId) {
   if (!(await storage.session.get('started')).started) { startSoon(); return soon(groupId); }
-  const [g, all, l] = await Promise.all([tabGroups.get(groupId).catch(() => null), tabs.query({ groupId }), links()]);
+  const [g, all, l, pins] = await Promise.all([tabGroups.get(groupId).catch(() => null), tabs.query({ groupId }), links(), tabs.query({ pinned: true })]);
   if (!g || !g.title.trim()) return; // gone = closed; unnamed = scratch
   const opening = await nav();
   if (all.some((t) => t.pendingUrl && !saveable(t.url) && !opening[t.id])) return soon(groupId); // still opening
@@ -529,7 +541,7 @@ async function sync(groupId) {
   if (!list.length) return;
   const folder = l[g.id];
   const [node, links0, spaces] = await Promise.all([folder && bookmarks.get(folder).catch(() => null), folder && pagesOf(folder).catch(() => null), listSpaces()]);
-  const state = () => JSON.stringify([g.title, g.color, spaces, list.map((t) => [t.id, t.url, t.shown, t.title, t.status, t.active])]);
+  const state = () => JSON.stringify([g.title, g.color, spaces, pins.map((t) => t.url), list.map((t) => [t.id, t.url, t.shown, t.title, t.status, t.active])]);
   const marksState = (n, ps) => JSON.stringify([n?.[0]?.title, n?.[0]?.parentId, ps?.map((b) => [b.id, b.url, b.title])]);
   if (node && synced[groupId] === state() + marksState(node, links0)) return;
   const project = await linkGroup(g, list);
@@ -690,6 +702,7 @@ tabs.query({}).then((ts) => ts.forEach((t) => (known[t.id] ??= t.groupId)));
 tabs.onUpdated.addListener((id, c, t) => {
   fetching[id]?.(c, t);
   if (c.groupId !== undefined) stripSoon();
+  if (c.pinned !== undefined || (t.pinned && c.url)) recheckAll(); // its link comes back to, or leaves, an open group
   if (c.url || c.title || c.groupId !== undefined || c.status === 'complete') touch(t);
 });
 tabs.onActivated.addListener(async ({ tabId }) => {
@@ -713,8 +726,8 @@ tabs.onRemoved.addListener((id, info) => {
   delete known[id];
   delete landed[id];
   if (info.isWindowClosing) return;
-  if (g !== undefined) soon(g);
-  else recheckAll();
+  if (g >= 0) soon(g);
+  else recheckAll(); // it may have been pinned
 });
 tabGroups.onUpdated.addListener((g) => { soon(g.id); stripSoon(); });
 tabGroups.onMoved.addListener((g) => {
@@ -846,7 +859,14 @@ async function open({ id, url, stay }) {
     await tabGroups.update(g, { collapsed: false });
   } else {
     ts = [];
-    const pages = await pagesOf(id);
+    const { pages, hidden } = await shownPages(id);
+    if (!pages.length && hidden.length && !stay) { // all of it is pinned: go there
+      const isIt = (t) => pinnedIn([t])((hidden.find((b) => b.url === url) || hidden[0]).url);
+      const t = (await tabs.query({ pinned: true })).find(isIt);
+      await tabs.update(t.id, { active: true });
+      await chrome.windows.update(t.windowId, { focused: true });
+      return;
+    }
     const pairs = await read('session', 'pairs');
     for (const b of pages) {
       const t = await tabs.create({ url: b.url, active: false });
